@@ -1070,7 +1070,7 @@ showVariables(false);
 // only a second visit would be offline. Not on a development server, where a cached page
 // would hide the edit just made.
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
-  window.addEventListener('load', async () => {
+  const startOffline = async () => {
     try {
       const registration = await navigator.serviceWorker.register('./sw.js');
       await navigator.serviceWorker.ready;
@@ -1080,7 +1080,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:' && !/^(localh
       const worker = registration.active ?? registration.waiting ?? registration.installing ?? navigator.serviceWorker.controller;
       worker?.postMessage({ type: 'warm', urls: [...new Set(urls)] });
     } catch { /* (no service worker: the page still works) */ }
-  });
+  };
+  // This module's top-level awaits don't hold back the window's load event: it fires while
+  // .NET is still starting. So by the time this line runs the event may already have fired;
+  // start now instead of waiting for one that isn't coming.
+  if (document.readyState === 'complete') startOffline();
+  else window.addEventListener('load', startOffline, { once: true });
 }
 
 // -- ?bench=1 and the self-tests -----------------------------------------------------------------
