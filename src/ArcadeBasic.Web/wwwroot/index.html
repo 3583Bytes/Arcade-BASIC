@@ -106,10 +106,19 @@
     <section id="editorPane" aria-label="Code">
       <div class="tabRow">
         <div id="tabs"></div>
+        <button id="projectToggle" type="button" aria-pressed="false" title="The project's files (open one in a tab)">▤ Files</button>
         <button id="variablesToggle" type="button" aria-pressed="false" title="The running program's variables (shown when it pauses)">◫ Variables</button>
         <button id="outlineToggle" type="button" aria-pressed="false" title="The program's sections, SUBs and FUNCTIONs (⌘/Ctrl+Shift+O: Go to)">☰ Outline</button>
       </div>
       <div id="editorBody">
+        <nav id="project" aria-label="Project files" hidden>
+          <div class="projectHead"><span class="projectName">Files</span></div>
+          <div class="items" hidden></div>
+          <div class="empty">
+            <p>No folder open.</p>
+            <button type="button" id="projectOpen">Open a folder…</button>
+          </div>
+        </nav>
         <nav id="outline" aria-label="Outline" hidden>
           <div class="outlineHead">
             <input type="search" placeholder="Filter…" aria-label="Filter the outline">

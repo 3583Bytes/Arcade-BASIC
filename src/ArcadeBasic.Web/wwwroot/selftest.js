@@ -175,6 +175,56 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
     return { inEditorHasCR: inEditor.includes('\r'), dirty, name: file?.name, saved: JSON.stringify(file && await downloaded(file)), dirtyAfter: doc.dirty };
   });
 
+  await step('projectView', async () => {
+    // A folder is a project beside the editor: its program opens in a tab, the other
+    // files wait there; clicking one opens it, closing it leaves it in the project,
+    // and LIBRARY finds a file that isn't open.
+    const main = 'LIBRARY "demo-lib.bas"\nCALL GREET\n';
+    const lib = '! demo-lib.bas — a library in the project.  @library\nSUB GREET\n  PRINT "from the project"\nEND SUB\n';
+    const before = documents.all.length;
+    await documents.openProject('Demo project', [
+      { name: 'demo-main.bas', text: main },
+      { name: 'demo-lib.bas', text: lib },
+    ]);
+    const listed = [...document.querySelectorAll('#project .file')].map(row => row.dataset.name);
+    const opened = documents.all.length - before;
+    const active = documents.active.name;
+    // Opening the same folder again (as Firefox and Safari do: no file handles)
+    // finds the open program by name, rather than adding a second tab.
+    const reopenBefore = documents.all.length;
+    await documents.openProject('Demo project', [
+      { name: 'demo-main.bas', text: main },
+      { name: 'demo-lib.bas', text: lib },
+    ]);
+    const reopenedTabs = documents.all.length - reopenBefore;
+    document.querySelector('#project .file[data-name="demo-lib.bas"]').click();
+    const inTab = { active: documents.active.name, tabs: documents.all.length - before };
+    await documents.close(documents.active);                  // (no changes: closes at once)
+    const stillListed = !!document.querySelector('#project .file[data-name="demo-lib.bas"]');
+    documents.show(documents.all.find(d => d.name === 'demo-main.bas'));
+    $('run').click();
+    await waitUntil(() => $('stop').disabled && $('output').textContent.includes('from the project'));
+    const output = $('output').textContent.trim();
+    const reopened = documents.openProjectFile(documents.projectFile('demo-lib.bas'));
+    const source = documents.source('demo-lib.bas');
+    documents.persist();
+    const session = JSON.parse(localStorage.getItem('arcade-basic.session'));
+    // Save as leaves the project: the folder's file stays listed, the copy is a
+    // tab of its own (the fallback: the browser downloads it).
+    const mainDoc = documents.all.find(d => d.name === 'demo-main.bas');
+    documents.show(mainDoc);
+    const saving = documents.save(mainDoc, true);
+    const asked = await answer('save', 'demo-copy');
+    const savedAs = await saving;
+    const detached = mainDoc.name === 'demo-copy.bas' && !documents.projectFile('demo-copy.bas') &&
+                     !!documents.projectFile('demo-main.bas');
+    documents.persist();
+    const savedSession = JSON.parse(localStorage.getItem('arcade-basic.session'));
+    return { listed, opened, active, inTab, stillListed, output, reopenedTabs, reopened: reopened.name,
+             source: source.text === lib, sourceKind: source.kind, kept: session.project?.files.map(f => f.name),
+             asked, savedAs, detached, projectKept: savedSession.project?.files.map(f => f.name) };
+  });
+
   await step('sharedLink', async () => {
     const text = 'PRINT "from a link"\nEND\n';
     const code = await pack(text);

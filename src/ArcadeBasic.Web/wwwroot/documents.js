@@ -2,6 +2,11 @@
 // files. Each remembers where it came from (an example, a file, a new program, a
 // shared link) and its text as last saved, so its tab shows ● while it has changes.
 //
+// A folder opened as a project (File → Open a folder…) is a list of files of its
+// own: the Files panel beside the editor lists them all, and only the ones opened
+// are tabs. Each project file keeps its text and handle, so closing its tab leaves
+// it in the project, ready to open again.
+//
 // Everything open is kept in this browser as you type (localStorage), so a reload
 // brings it all back. In browsers with the File System Access API (Chrome, Edge) a
 // file you open or save stays linked to the file on disk (IndexedDB keeps the
@@ -14,20 +19,29 @@ const canPick = 'showOpenFilePicker' in window && 'showSaveFilePicker' in window
 const STARTER = '! A new program\nPRINT "Hello, world!"\nEND\n';
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const isLibrary = text => /@library/i.test(text.split('\n', 1)[0]);
 
 /**
- * editor: from createEditor. tabs: the tab strip element. ask(question): a dialog
- * (main.js). exampleSource(name): an example's text. onShow(doc): a different program
- * is showing, or the one showing changed name or saved state. notify(text): a short
- * message for the status line.
+ * editor: from createEditor. tabs: the tab strip element. project: the Files panel.
+ * ask(question): a dialog (main.js). exampleSource(name): an example's text.
+ * onShow(doc): a different program is showing, or the one showing changed name or
+ * saved state. onProject(name): a folder was opened as the project. notify(text): a
+ * short message for the status line.
  */
-export function createDocuments({ editor, tabs, ask, exampleSource, onShow, notify }) {
+export function createDocuments({ editor, tabs, project: projectPanel, ask, exampleSource, onShow, onProject, notify }) {
   const docs = [];
   let active = null, running = null;
+  let project = null;   // { name, files: [{ id, name, text, crlf, handle }] } — the folder's files
+  const projectName = projectPanel?.querySelector('.projectName');
+  const projectItems = projectPanel?.querySelector('.items');
+  const projectEmpty = projectPanel?.querySelector('.empty');
 
   function make({ id = newId(), name, kind, text, saved = text, crlf = false, handle = null, cursor = 0, breakpoints = [] }) {
     return { id, name, kind, state: editor.create(text, cursor, breakpoints), saved, crlf, handle, dirty: text !== saved };
   }
+
+  /** The project's entry for a file id (an open doc and its project file share the id). */
+  function fileOf(id) { return project?.files.find(f => f.id === id) ?? null; }
 
   /** A new tab, shown — or, with showIt false, opened behind the one showing (a library). */
   function add(doc, showIt = true) {
@@ -55,7 +69,7 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
 
   function remove(doc) {
     docs.splice(docs.indexOf(doc), 1);
-    forgetHandle(doc.id);
+    if (!fileOf(doc.id)) forgetHandle(doc.id);   // (a project's handle is kept for reopening)
     render();
     persist();
   }
@@ -109,6 +123,7 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     plus.addEventListener('click', () => newProgram());
     tabs.replaceChildren(...items, plus);
     tabs.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    renderProject();
   }
 
   /** Where a program lives, for its tab's tooltip and the status line. */
@@ -123,12 +138,125 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     }
   }
 
+  // -- The project: a folder's files, listed beside the editor -------------------
+
+  /** The project's file with this name (any case), or null. */
+  function projectFile(name) {
+    return project?.files.find(f => f.name.toLowerCase() === String(name).toLowerCase()) ?? null;
+  }
+
+  /** The project's files that aren't open tabs, as LIBRARY sources: [names, texts]. */
+  function closedProjectFiles() {
+    const openNames = new Set(docs.map(d => d.name.toLowerCase()));
+    const files = (project?.files ?? []).filter(f => !openNames.has(f.name.toLowerCase()));
+    return [files.map(f => f.name), files.map(f => f.text)];
+  }
+
+  /** A file's current text: from its open tab, else its project copy. */
+  function source(name) {
+    const doc = docs.find(d => d.name.toLowerCase() === String(name).toLowerCase());
+    if (doc) return { name: doc.name, kind: doc.kind, text: (doc === active ? editor.state : doc.state).doc.toString() };
+    const file = projectFile(name);
+    return file ? { name: file.name, kind: 'file', text: file.text } : null;
+  }
+
+  /** A project file in a tab: its open tab, or a new one from its kept text. */
+  function openProjectFile(file, showIt = true) {
+    if (!file) return null;
+    const open = docs.find(d => d.id === file.id);
+    if (open) { if (showIt && open !== active) show(open); return open; }
+    const doc = make({ id: file.id, name: file.name, kind: 'file', text: file.text, saved: file.text, crlf: file.crlf, handle: file.handle });
+    return add(doc, showIt);
+  }
+
+  /** Make a folder's files the project, and open its program; returns the project's name. */
+  async function openProject(name, files) {
+    const entries = [];
+    for (const file of [...(files ?? [])].filter(f => /\.bas$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      const raw = String(file.text ?? '');
+      if (raw.includes('\0')) { notify(`${file.name} isn't a text file`); continue; }
+      entries.push({
+        id: newId(), name: file.name, text: raw.replace(/\r\n?/g, '\n'),
+        crlf: file.crlf ?? raw.includes('\r\n'), handle: file.handle ?? null,
+      });
+    }
+    if (!entries.length) { notify('No .bas files in that folder'); return null; }
+
+    // A file already open keeps its tab: the project entry takes that tab's id (and
+    // its name, if the tab was saved as another name), so re-opening a folder is harmless.
+    const previous = project;
+    for (const entry of entries) {
+      if (entry.handle) {
+        for (const doc of docs) {
+          if (doc.kind !== 'file' || !doc.handle) continue;
+          if (await doc.handle.isSameEntry(entry.handle).catch(() => false)) {
+            entry.id = doc.id;
+            entry.name = doc.name;
+            break;
+          }
+        }
+        continue;
+      }
+      // No handles (Firefox, Safari): the same folder opened again is known by its
+      // name, and its open files by theirs.
+      if (previous?.name !== (name || 'Project')) continue;
+      const doc = docs.find(d => d.kind === 'file' && !d.handle && d.name === entry.name &&
+                                 previous.files.some(f => f.id === d.id));
+      if (doc) { entry.id = doc.id; entry.name = doc.name; }
+    }
+
+    project = { name: name || 'Project', files: entries };
+    render();
+    persist();
+    keepHandles(entries);
+    openProjectFile(entries.find(f => !isLibrary(f.text)) ?? entries[0]);
+    editor.focus();
+    onProject?.(project.name);
+    return project.name;
+  }
+
+  function renderProject() {
+    if (!projectItems) return;
+    const files = [...(project?.files ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    projectName.textContent = project?.name ?? 'Files';
+    projectName.title = project?.name ?? '';
+    projectItems.hidden = files.length === 0;
+    projectEmpty.hidden = files.length > 0;
+    projectItems.replaceChildren(...files.map(file => {
+      const doc = docs.find(d => d.id === file.id);
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'file' + (doc === active ? ' active' : '') + (doc?.dirty ? ' dirty' : '');
+      row.dataset.name = file.name;
+      row.title = doc ? `${describe(doc)}${doc === running ? ' — running' : ''}` : `${file.name} — click to open it in a tab`;
+      if (doc === active) row.setAttribute('aria-current', 'true');
+      const state = [doc?.dirty && 'unsaved changes', doc === running && 'running'].filter(Boolean).join(', ');
+      if (state) row.setAttribute('aria-description', state);
+      const glyph = document.createElement('span');
+      glyph.className = 'glyph';
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.textContent = '▤';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = file.name;
+      const mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = `${doc === running ? '▶' : ''}${doc?.dirty ? '●' : ''}`;
+      row.append(glyph, name, mark);
+      row.addEventListener('click', () => { openProjectFile(file); editor.focus(); });
+      return row;
+    }));
+    projectItems.querySelector('.file.active')?.scrollIntoView({ block: 'nearest' });
+  }
+
   // -- Opening -----------------------------------------------------------------
 
   function uniqueName(name) {
-    if (!docs.some(d => d.name === name)) return name;
+    const taken = n => docs.some(d => d.name === n) || (project?.files ?? []).some(f => f.name === n);
+    if (!taken(name)) return name;
     const [, stem, ext] = /^(.*?)(\.[^.]*)?$/.exec(name);
-    for (let n = 2; ; n++) if (!docs.some(d => d.name === `${stem}-${n}${ext ?? ''}`)) return `${stem}-${n}${ext ?? ''}`;
+    for (let n = 2; ; n++) if (!taken(`${stem}-${n}${ext ?? ''}`)) return `${stem}-${n}${ext ?? ''}`;
   }
 
   function newProgram() {
@@ -153,38 +281,54 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     return add(make({ name: docs.some(d => d.name === name) ? uniqueName(name) : name, kind: 'shared', text }), showIt);
   }
 
-  /** Every .bas file in a folder, each in a tab — a program and its libraries. In Chrome and
-   *  Edge they stay linked to their files; elsewhere the browser asks for the folder's files. */
+  /** Read a folder's files, ready for openProject. */
+  async function readFiles(files) {
+    return Promise.all(files.map(async ({ file, handle }) => ({ name: file.name, text: await file.text(), handle })));
+  }
+
+  /** The folder as a project: its files in the Files panel, its program in a tab. In
+   *  Chrome and Edge they stay linked to their files; elsewhere the browser asks for
+   *  the folder's files, and Save downloads them. */
   async function openFolder() {
     if (!('showDirectoryPicker' in window)) {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.webkitdirectory = true;
-      input.addEventListener('change', async () => {
-        await openSeveral([...input.files].filter(f => /\.bas$/i.test(f.name)).map(file => ({ file, handle: null })));
+      return new Promise(resolve => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.webkitdirectory = true;
+        input.addEventListener('change', async () => {
+          try {
+            // The folder's own files: subfolders aren't part of a flat project.
+            const topLevel = f => !f.webkitRelativePath || f.webkitRelativePath.split('/').length === 2;
+            const chosen = [...input.files].filter(f => /\.bas$/i.test(f.name) && topLevel(f));
+            if (!chosen.length) { notify('No .bas files in that folder'); resolve(null); return; }
+            const name = chosen[0].webkitRelativePath?.split('/')[0] || 'Project';
+            resolve(await openProject(name, await readFiles(chosen.map(file => ({ file, handle: null })))));
+          } catch (e) {
+            notify(`Couldn't open the folder: ${e.message}`);
+            resolve(null);
+          }
+        });
+        input.addEventListener('cancel', () => resolve(null));
+        input.click();
       });
-      input.click();
-      return;
     }
     let folder;
     try { folder = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch (e) {
       if (e.name !== 'AbortError') notify(`Couldn't open the folder: ${e.message}`);
-      return;
+      return null;
     }
-    const files = [];
-    for await (const handle of folder.values())
-      if (handle.kind === 'file' && /\.bas$/i.test(handle.name)) files.push({ file: await handle.getFile(), handle });
-    if (!files.length) { notify(`No .bas files in ${folder.name}`); return; }
-    await openSeveral(files);
-  }
-
-  /** Several files at once: all in tabs, showing the program (one that isn't a library). */
-  async function openSeveral(files) {
-    files.sort((a, b) => a.file.name.localeCompare(b.file.name));
-    const opened = [];
-    for (const { file, handle } of files) opened.push(await openFile(file, handle, false));
-    const program = opened.find(d => d && !/@library/i.test(d.state.doc.line(1).text)) ?? opened.find(Boolean);
-    if (program) show(program);
+    try {
+      const handles = [];
+      for await (const handle of folder.values())
+        if (handle.kind === 'file' && /\.bas$/i.test(handle.name)) handles.push(handle);
+      if (!handles.length) { notify(`No .bas files in ${folder.name}`); return null; }
+      const files = await readFiles(await Promise.all(handles.map(async handle => ({ file: await handle.getFile(), handle }))));
+      return await openProject(folder.name, files);
+    } catch (e) {
+      notify(`Couldn't open the folder: ${e.message}`);
+      return null;
+    }
   }
 
   async function openFiles() {
@@ -277,6 +421,18 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     doc.kind = 'file';
     doc.saved = text;
     doc.dirty = (doc === active ? editor.state : doc.state).doc.toString() !== text;   // typed while saving?
+    const file = fileOf(doc.id);
+    const sameFile = !!(file && file.handle && doc.handle && await doc.handle.isSameEntry(file.handle).catch(() => false));
+    if (file && saveAs && !sameFile) {
+      // A copy saved elsewhere is a tab of its own: the folder's file stays in the
+      // project, with its own text and handle, and this tab leaves it.
+      doc.id = newId();
+    } else if (file) {
+      file.name = doc.name;
+      file.text = text;
+      file.crlf = doc.crlf;
+      file.handle = doc.handle;
+    }
     keepHandle(doc);
     render();
     onShow?.(doc);
@@ -322,7 +478,7 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     if (doc === active) {
       active = null;
       docs.splice(i, 1);
-      forgetHandle(doc.id);
+      if (!fileOf(doc.id)) forgetHandle(doc.id);   // (its project file keeps its handle)
       if (docs.length) show(docs[Math.min(i, docs.length - 1)]);
       else newProgram();
     } else {
@@ -340,8 +496,15 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
 
   function persist() {
     clearTimeout(persistTimer);
+    const openIds = new Set(docs.map(d => d.id));
     const session = {
       active: active?.id,
+      project: project ? {
+        name: project.name,
+        // An open file's text is in its doc (and its saved text too); only a closed
+        // file needs its copy here, so a project isn't kept twice.
+        files: project.files.map(f => ({ id: f.id, name: f.name, text: openIds.has(f.id) ? null : f.text, crlf: f.crlf })),
+      } : null,
       docs: docs.map(d => {
         const text = d.state.doc.toString();
         return { id: d.id, name: d.name, kind: d.kind, text, saved: d.saved === text ? null : d.saved, crlf: d.crlf,
@@ -360,7 +523,17 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
     let session = null;
     try { session = JSON.parse(localStorage.getItem(SESSION)); } catch { /* none */ }
     if (!session?.docs?.length) return false;
-    for (const s of session.docs) docs.push(make({ ...s, saved: s.saved ?? s.text }));
+    const restored = session.docs.map(s => make({ ...s, saved: s.saved ?? s.text }));
+    const byId = new Map(restored.map(d => [d.id, d]));
+    project = session.project?.files?.length ? {
+      name: session.project.name || 'Project',
+      files: session.project.files.map(f => ({
+        id: f.id, name: f.name, crlf: !!f.crlf, handle: null,
+        // An open file's saved text is in its doc; older sessions stored it here.
+        text: f.text ?? byId.get(f.id)?.saved ?? '',
+      })),
+    } : null;
+    docs.push(...restored);
     show(docs.find(d => d.id === session.active) ?? docs[0]);
     loadHandles();
     return true;
@@ -375,7 +548,10 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
       open.onsuccess = () => {
         const tx = open.result.transaction('handles', mode);
         const req = request(tx.objectStore('handles'));
-        tx.oncomplete = () => { open.result.close(); resolve(req.result); };
+        tx.oncomplete = () => {
+          open.result.close();
+          resolve(Array.isArray(req) ? req.map(r => r.result) : req.result);
+        };
         tx.onerror = () => { open.result.close(); reject(tx.error); };
       };
     });
@@ -383,14 +559,24 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
   function keepHandle(doc) {
     if (canPick && doc.handle) handles('readwrite', s => s.put(doc.handle, doc.id)).catch(() => {});
   }
+  function keepHandles(files) {
+    if (!canPick) return;
+    const withHandle = files.filter(f => f.handle);
+    if (withHandle.length) handles('readwrite', s => withHandle.map(f => s.put(f.handle, f.id))).catch(() => {});
+  }
   function forgetHandle(id) {
     if (canPick) handles('readwrite', s => s.delete(id)).catch(() => {});
   }
   async function loadHandles() {
     if (!canPick) return;
-    for (const d of docs) {
-      if (d.kind === 'file' && !d.handle) d.handle = await handles('readonly', s => s.get(d.id)).catch(() => null) ?? null;
-    }
+    const files = (project?.files ?? []).filter(f => !f.handle);
+    const waiting = docs.filter(d => d.kind === 'file' && !d.handle);
+    const ids = [...new Set([...files.map(f => f.id), ...waiting.map(d => d.id)])];
+    if (!ids.length) return;
+    const found = await handles('readonly', s => ids.map(id => s.get(id))).catch(() => []);
+    const byId = new Map(ids.map((id, i) => [id, found[i] ?? null]));
+    for (const file of files) if (!file.handle) file.handle = byId.get(file.id) ?? null;
+    for (const d of waiting) if (!d.handle) d.handle = byId.get(d.id) ?? null;
     render();
     if (active) onShow?.(active);
   }
@@ -406,9 +592,11 @@ export function createDocuments({ editor, tabs, ask, exampleSource, onShow, noti
   return {
     get active() { return active; },
     get all() { return docs; },
+    get project() { return project; },
     get canPick() { return canPick; },
     describe, update, refresh, restore, persist, show,
     newProgram, openExample, openShared, openFiles, openFolder, openFile, openDropped, save, close: closeDoc,
+    openProject, openProjectFile, projectFile, closedProjectFiles, source,
     setRunning(doc) { running = doc; render(); },
   };
 }

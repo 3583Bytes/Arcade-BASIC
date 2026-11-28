@@ -384,7 +384,8 @@ them; each file once). A library holds modules, and `SUB`/`FUNCTION`/`DEF`s of i
 own — external procedures, callable from the whole program and seeing only their
 own variables; any other statement belongs in a module (where it runs first) or
 the main program. The file is looked for next to the file that names it — in the
-browser IDE, among the open tabs (and the bundled examples). True BASIC's
+browser IDE, among the open tabs and the project's files (and the bundled
+examples). True BASIC's
 statement; see [conformance](conformance.md#modules).
 
 [`examples/ui.bas`](../examples/ui.bas) is one to use: the parts an application's

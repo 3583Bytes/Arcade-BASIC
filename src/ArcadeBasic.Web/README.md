@@ -29,30 +29,37 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
 - **Six themes** — Midnight, Daylight, QBasic blue, Commodore 64, green screen and
   amber — each a set of CSS variables in `wwwroot/style.css` that the editor
   shares. The first visit follows the system's light or dark setting.
-- **Files**: New, Open, Save, Save as and drag-and-drop. In Chrome and Edge (the
-  File System Access API) a program stays linked to its file and Save writes
-  straight back to it, even after a reload; Firefox and Safari open with a file
-  picker and save by downloading. A file's line endings are kept as they were.
+- **Files**: New, Open, Save, Save as and drag-and-drop. A folder opened as a
+  project lists its `.bas` files in **▤ Files** beside the editor; click one to
+  open it in a tab (closing the tab leaves it in the project), and only the files
+  you are working on take a tab. In Chrome and Edge (the File System Access API) a
+  program stays linked to its file and Save writes straight back to it, even after
+  a reload; Firefox and Safari open with a file picker and save by downloading. A
+  file's line endings are kept as they were.
 - **Program files**: the files programs write (`OPEN #1: NAME "todo.board", ACCESS
   OUTPUT`) are kept in the browser — the page copies what a running program writes
   into local storage, and puts it back in the program's folder when it starts — so
   the kanban board is still there tomorrow. *File → Program files…* lists them, to
   download, upload or delete.
 - **Programs in several files**: `LIBRARY "file.bas"` names another file whose
-  modules and procedures join the program; the IDE finds it among the open tabs
-  (then the bundled examples — maze3d opens with its two). *File → Open a folder*
-  opens every `.bas` file in a folder. F5 in a library's tab runs the program that
-  names it; problems in a library show on its `LIBRARY` line; breakpoints, pauses
-  and runtime errors work in any of the files, bringing its tab forward; a link to
-  a program carries its own libraries along.
+  modules and procedures join the program; the IDE finds it among the open tabs,
+  the project's other files, then the bundled examples (maze3d opens with its two).
+  *File → Open a folder* makes the folder a project: its program (the first file
+  whose first line doesn't name `@library`) opens in a tab and every `.bas` file in
+  the folder is listed in **▤ Files** (subfolders aren't part of the flat list), so a
+  library needn't have a tab to be found. F5 in a library's tab runs the program
+  that names it; problems in a library show on its `LIBRARY` line; breakpoints,
+  pauses and runtime errors work in any of
+  the files, bringing its tab forward (opening it from the project if need be); a
+  link to a program carries its own libraries along.
 - **Finding your way round a long program**: *☰ Outline* lists its sections
   (comments ruled with `====` or `----`), `SUB`s, `FUNCTION`s, the lines `GOSUB`
   calls, and pictures, marking where the cursor is; folding (the ▾ in the margin,
   or by keyboard) works on the same blocks and on indented bodies; *Go to*
   (⌘/Ctrl+Shift+O) jumps to any of them, or to a line number.
-- **Kept in this browser**: every open tab and its text is saved in
-  `localStorage` as you type, so a reload brings it all back. Nothing is sent
-  anywhere.
+- **Kept in this browser**: every open tab and its text, and the project's files,
+  are saved in `localStorage` as you type, so a reload brings it all back — the
+  Files panel too. Nothing is sent anywhere.
 - **A debugger**: click beside a line number (or F9) for a breakpoint; the
   program stops before that line, which is marked, and the **Variables** panel shows
   every call in progress and its variables — arrays open to their elements, a
@@ -177,7 +184,8 @@ right-clicks one and deletes it from its menu, quits from the board's menu, and 
 the board, and what it saved; `?selftest=page` reports which program the address opened and
 the tabs; `?selftest=ide` (`wwwroot/selftest.js`) uses the editor as a person
 would — colours, themes, problems, runtime errors, completion, go-to-definition,
-tabs, Save (catching the download), line endings, links, play links, sound timing and Web
+tabs, the project panel and multi-file projects, Save (catching the download), line endings,
+links, play links, sound timing and Web
 Audio (oscillators started, with the test profile allowing autoplay), and the
 debugger (breakpoints, stepping, the Variables panel, values on hover), the views
 (Run shows Output, Alt+1/2/3), and the
@@ -215,7 +223,7 @@ npm ci && npm run build
 | `wwwroot/sw.js`, `wwwroot/manifest.webmanifest` | installed and offline: the service worker that keeps what the page loads, and the web app manifest |
 | `wwwroot/runner.js` | stepping a program from animation frames, waiting out `SLEEP` and sound (shared with the player) |
 | `wwwroot/editor.js` | the CodeMirror editor: BASIC colouring, problems, runtime-error line, completion, go to definition, breakpoints, the paused line, values on hover |
-| `wwwroot/documents.js` | the tabs: examples, files (open, save, drop), changes, what's kept in the browser |
+| `wwwroot/documents.js` | the tabs and the folder project: examples, files (open, save, drop), changes, what's kept in the browser |
 | `wwwroot/audio.js` | sound: tones on a timeline, played as Web Audio square waves |
 | `wwwroot/pictures.js` | pictures in `DATA`: finding them, their labels, their colours, the pixel editor |
 | `wwwroot/colours.js` | colour swatches in the code, and the palette dialog |

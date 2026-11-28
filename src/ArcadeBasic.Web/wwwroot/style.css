@@ -214,11 +214,49 @@ html[data-view="code"] #editorPane, html[data-view="output"] #runPane, html[data
 
 .tabRow { display: flex; align-items: stretch; background: var(--bar); border-bottom: 1px solid var(--border); flex: none; }
 .tabRow #tabs { flex: 1; min-width: 0; border-bottom: 0; }
-#outlineToggle, #variablesToggle { border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; padding: 0 12px; white-space: nowrap; font-size: 13px; }
-#outlineToggle:hover, #outlineToggle[aria-pressed="true"], #variablesToggle:hover, #variablesToggle[aria-pressed="true"] { color: var(--text); background: var(--hover); }
-[data-theme="qbasic"] #outlineToggle, [data-theme="qbasic"] #variablesToggle { color: #000; }
+#projectToggle, #outlineToggle, #variablesToggle { border: 0; border-left: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; padding: 0 12px; white-space: nowrap; font-size: 13px; }
+#projectToggle:hover, #projectToggle[aria-pressed="true"], #outlineToggle:hover, #outlineToggle[aria-pressed="true"], #variablesToggle:hover, #variablesToggle[aria-pressed="true"] { color: var(--text); background: var(--hover); }
+[data-theme="qbasic"] #projectToggle, [data-theme="qbasic"] #outlineToggle, [data-theme="qbasic"] #variablesToggle { color: #000; }
 #editorBody { flex: 1; min-height: 0; display: flex; }
 #editor { flex: 1; min-width: 0; min-height: 0; position: relative; }
+
+/* The project's files beside the editor: a folder, with only the opened files as tabs */
+#project {
+  width: 200px; flex: none; display: flex; flex-direction: column;
+  border-right: 1px solid var(--border); background: var(--bar); color: var(--bar-text);
+}
+#project[hidden] { display: none; }
+#project .projectHead {
+  padding: 6px 10px; border-bottom: 1px solid var(--border); color: var(--muted);
+  font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+[data-theme="qbasic"] #project .projectHead { color: #000; }
+#project .items { flex: 1; min-height: 0; overflow: auto; padding: 4px 0; }
+#project .items[hidden], #project .empty[hidden] { display: none; }
+#project .file {
+  display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent;
+  color: inherit; text-align: left; padding: 4px 10px; cursor: pointer; font: 13px var(--ui-font); white-space: nowrap;
+}
+#project .file .glyph { color: var(--muted); font-size: 11px; }
+#project .file .name { overflow: hidden; text-overflow: ellipsis; }
+#project .file .mark { margin-left: auto; width: 18px; text-align: right; font-size: 10px; color: var(--accent); white-space: nowrap; }
+#project .file:hover { background: var(--hover); }
+#project .file.active { background: var(--ed-bg); color: var(--ed-text); box-shadow: inset 2px 0 0 var(--accent); }
+#project .file.active .glyph { color: inherit; }
+#project .file.active .mark { color: var(--accent); }
+[data-theme="qbasic"] #project .file .glyph, [data-theme="qbasic"] #project .file .mark { color: #0000aa; }
+[data-theme="qbasic"] #project .file.active { box-shadow: inset 2px 0 0 #ffffff; color: #ffffff; }
+[data-theme="qbasic"] #project .file.active .glyph, [data-theme="qbasic"] #project .file.active .mark { color: #ffffff; }
+[data-theme="commodore"] #project .file.active { color: #ffffff; }
+[data-theme="commodore"] #project .file.active .glyph { color: #ffffff; }
+#project .empty { padding: 10px; color: var(--muted); font-size: 12px; }
+[data-theme="qbasic"] #project .empty { color: #000; }
+#project .empty p { margin: 0 0 8px; }
+#project .empty button {
+  background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+[data-theme="qbasic"] #project .empty button { background: #aaaaaa; color: #000; border-color: #000; border-radius: 0; }
 
 /* The outline beside the editor, and Go to */
 #outline { width: 220px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bar); color: var(--bar-text); }
@@ -280,7 +318,7 @@ dialog.files code { font-family: var(--code-font); font-size: 12px; }
 dialog.goTo { width: min(520px, calc(100vw - 32px)); padding: 10px; position: fixed; top: 12vh; margin: 0 auto; }
 dialog.goTo input { width: 100%; margin-bottom: 6px; }
 dialog.goTo .items { max-height: 50vh; overflow: auto; }
-@media (max-width: 900px) { #outline { width: 160px; } }
+@media (max-width: 900px) { #outline { width: 160px; } #project { width: 160px; } }
 #editor .cm-editor { position: absolute; inset: 0; }
 #editor .cm-editor.cm-focused { outline: none; }
 

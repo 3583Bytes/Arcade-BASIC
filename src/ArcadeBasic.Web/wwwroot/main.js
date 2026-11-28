@@ -99,7 +99,8 @@ const editor = createEditor($('editor'), {
   },
 });
 const documents = createDocuments({
-  editor, tabs: $('tabs'), ask, notify, onShow: shown,
+  editor, tabs: $('tabs'), project: $('project'), ask, notify, onShow: shown,
+  onProject: () => toggleProject(true),
   exampleSource: name => P.ExampleSource(name).replace(/\r\n?/g, '\n'),
 });
 
@@ -113,6 +114,15 @@ function shown(doc) {
   const hash = doc.kind === 'example' ? '#' + doc.name.replace(/\.bas$/, '') : '';
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
 }
+
+// The project's files beside the editor (documents.js): a folder's files, only the
+// opened ones as tabs. Opening a folder shows the panel.
+function toggleProject(show = $('project').hidden) {
+  $('project').hidden = !show;
+  $('projectToggle').setAttribute('aria-pressed', String(show));
+  store.set('arcade-basic.projectPanel', show ? '1' : '0');
+}
+$('projectToggle').addEventListener('click', () => toggleProject());
 
 function showCursor() {
   const state = editor.state, head = state.selection.main.head, line = state.doc.lineAt(head);
@@ -268,21 +278,51 @@ const textOf = doc => (doc === documents.active ? editor.state : doc.state).doc.
 const libraryNames = text => [...text.matchAll(/^\s*(?:\d+\s+)?LIBRARY\s+(.+)$/gim)]
   .flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(q => q[1]));
 
-/** The other open programs, as LIBRARY can name them: [names, texts]. */
-function openPrograms(except) {
-  const docs = documents.all.filter(d => d !== except);
-  return [docs.map(d => d.name), docs.map(textOf)];
+/** The other open programs — and the project's files not open — as LIBRARY can name
+ *  them: [names, texts]. An open tab of the same name shadows the project's copy. */
+function openPrograms(except, exceptName = null) {
+  const docs = documents.all.filter(d => d !== except &&
+    (!exceptName || d.name.toLowerCase() !== exceptName.toLowerCase()));
+  const [names, texts] = documents.closedProjectFiles();
+  const libraries = names.map((name, i) => [name, texts[i]])
+    .filter(([name]) => !exceptName || name.toLowerCase() !== exceptName.toLowerCase());
+  return [[...docs.map(d => d.name), ...libraries.map(([name]) => name)],
+          [...docs.map(textOf), ...libraries.map(([, text]) => text)]];
 }
 
-/** What F5 runs from a tab: the tab — unless another open program names it in LIBRARY. */
-const programFor = doc =>
-  documents.all.find(d => d !== doc && libraryNames(textOf(d)).some(n => n.toLowerCase() === doc.name.toLowerCase())) ?? doc;
+/** The program a tab belongs to (another open program, or a project file, that names
+ *  it in LIBRARY; else the tab), as its text and doc — without opening any tab. */
+function programSource(doc) {
+  const names = d => libraryNames(textOf(d)).some(n => n.toLowerCase() === doc.name.toLowerCase());
+  const open = documents.all.find(d => d !== doc && names(d));
+  if (open) return { doc: open, file: null, name: open.name, text: textOf(open) };
+  const openNames = new Set(documents.all.map(d => d.name.toLowerCase()));
+  const file = documents.project?.files.find(f =>
+    !openNames.has(f.name.toLowerCase()) &&
+    libraryNames(f.text).some(n => n.toLowerCase() === doc.name.toLowerCase()));
+  return file ? { doc: null, file, name: file.name, text: file.text }
+              : { doc, file: null, name: doc.name, text: textOf(doc) };
+}
 
-/** The tab with one of the running program's files (by its number), opening a bundled example's. */
+/** What F5 runs from a tab: the program's doc, opening a project file behind the tab. */
+function programFor(doc) {
+  const source = programSource(doc);
+  return source.doc ?? documents.openProjectFile(source.file, false) ?? doc;
+}
+
+/** The tab with one of the running program's files (by its number), reopening the same
+ *  kind of source the run used (a project file or a bundled example) when it isn't open. */
 function docOfFile(file) {
   if (!run?.files) return run?.doc ?? null;
+  const name = run.files[file];
   let doc = run.docs[file];
-  if (!doc && P.Examples().includes(run.files[file])) doc = run.docs[file] = documents.openExample(run.files[file], false);
+  if (doc && documents.all.includes(doc)) return doc;
+  const kind = doc?.kind ?? run.kinds?.[file] ??
+    (documents.projectFile(name) ? 'file' : P.Examples().includes(name) ? 'example' : null);
+  if (kind === 'example') doc = documents.openExample(name, false);
+  else if (kind === 'file') doc = documents.openProjectFile(documents.projectFile(name), false);
+  else doc = null;
+  run.docs[file] = doc;
   return doc ?? null;
 }
 
@@ -329,9 +369,17 @@ function start(text, onHalt, doc = null, stopAtFirst = false, program = null) {
   screen.newRun();
   const files = P.SourceFiles();
   const docs = files.map((name, i) => i === 0 ? doc : documents.all.find(d => d.name.toLowerCase() === name.toLowerCase()) ?? null);
+  // What each source was when the run loaded it (a bundled example or a project file),
+  // so a file closed during the run still opens the same kind on an error or pause.
+  const kinds = files.map((name, i) => {
+    const d = docs[i];
+    if (d) return d.kind;
+    if (program) return P.Examples().includes(name) ? 'example' : null;
+    return documents.projectFile(name) ? 'file' : P.Examples().includes(name) ? 'example' : null;
+  });
   if (stopAtFirst) P.PauseAt(PAUSE);
   lastVariables = new Map();
-  run = { ...newRun(), waiting: false, waitingPoint: false, paused: false, onHalt, doc, files, docs };
+  run = { ...newRun(), waiting: false, waitingPoint: false, paused: false, onHalt, doc, files, docs, kinds };
   input.pad?.newRun();                   // (touch controls appear at once, and after a Restart)
   syncBreakpoints();
   documents.setRunning(doc);
@@ -756,6 +804,7 @@ const actions = {
 };
 if (!('CompressionStream' in window))
   for (const item of document.querySelectorAll('[data-action^="share"]')) item.disabled = true;
+$('projectOpen').addEventListener('click', () => actions.openFolder());
 
 // The File and Help menus.
 const menus = [...document.querySelectorAll('.menu')].map(menu => {
@@ -851,20 +900,26 @@ window.addEventListener('drop', e => {
 
 const exporter = createExport({
   dialog: $('exportDialog'),
-  programName: () => programFor(documents.active).name,
+  programName: () => programSource(documents.active).name,
   compile() {
-    const doc = programFor(documents.active);
-    const problems = P.Export(doc.name, textOf(doc), ...openPrograms(doc));
-    return problems ? { doc, name: doc.name, problems } : { doc, name: doc.name, bytecode: new Uint8Array(P.ExportedBytecode()) };
+    const program = programSource(documents.active);
+    const problems = P.Export(program.name, program.text, ...openPrograms(program.doc, program.name));
+    const result = { doc: program.doc, file: program.file, name: program.name };
+    return problems ? { ...result, problems } : { ...result, bytecode: new Uint8Array(P.ExportedBytecode()) };
   },
   pictures() {
-    const doc = programFor(documents.active);
-    const libraries = libraryNames(textOf(doc)).map(n => documents.all.find(d => d.name.toLowerCase() === n.toLowerCase()));
-    return [doc, ...libraries.filter(Boolean)].flatMap(d => picturesIn(textOf(d), d.name).map(p => ({ ...p, file: d.name })));
+    const program = programSource(documents.active);
+    const sources = [{ name: program.name, text: program.text },
+      ...libraryNames(program.text).map(n => documents.source(n)).filter(Boolean)];
+    return sources.flatMap(s => picturesIn(s.text, s.name).map(p => ({ ...p, file: s.name })));
   },
-  screen: () => root.classList.contains('drawn') && screenOf === programFor(documents.active) ? screen.picture(1280, 768) : null,
-  onProblems({ doc, name, problems }) {
-    const go = () => { goToCode(doc); editor.goToFirstProblem(); };
+  screen: () => root.classList.contains('drawn') && screenOf === programSource(documents.active).doc ? screen.picture(1280, 768) : null,
+  onProblems({ doc, file, name, problems }) {
+    const go = () => {
+      const target = doc ?? (file && documents.openProjectFile(file, false));
+      if (target) goToCode(target);
+      editor.goToFirstProblem();
+    };
     log(`${name} can't be exported:\n${problems}`, 'error', go);
     go();
   },
@@ -879,12 +934,12 @@ const exporter = createExport({
  *  editor, or with `play`, to play. */
 async function shareLink(play) {
   if (!documents.active) return;
-  // A program with libraries (open, not bundled) goes with them: {"main": [name, text], "libraries": [[name, text] …]}.
+  // A program with libraries (open, in the project, not bundled) goes with them: {"main": [name, text], "libraries": [[name, text] …]}.
   // A play link always says the program's name (it's the page's title).
-  const doc = programFor(documents.active), text = textOf(doc);
-  const libraries = libraryNames(text).map(n => documents.all.find(d => d.name.toLowerCase() === n.toLowerCase()))
-    .filter(d => d && !P.Examples().includes(d.name)).map(d => [d.name, textOf(d)]);
-  const payload = libraries.length || play ? JSON.stringify({ main: [doc.name, text], libraries }) : text;
+  const program = programSource(documents.active), text = program.text;
+  const libraries = libraryNames(text).map(n => documents.source(n))
+    .filter(s => s && s.kind !== 'example').map(s => [s.name, s.text]);
+  const payload = libraries.length || play ? JSON.stringify({ main: [program.name, text], libraries }) : text;
   const link = `${location.origin}${location.pathname}#${play ? 'play' : 'code'}=${await pack(payload)}`;
   try {
     await navigator.clipboard.writeText(link);
@@ -1027,6 +1082,7 @@ function openExampleProgram(name) {
 window.arcadeBasic = { editor, documents, audio, run: runActive };   // (window.arcadeBasic.run(true): start paused)   // for the browser console (and screenshots)
 
 if (store.get('arcade-basic.outline') === '1') toggleOutline(true);
+if (store.get('arcade-basic.projectPanel') === '1') toggleProject(true);
 
 const startHash = location.hash;
 const restored = documents.restore();    // what was open last time, before .NET is even here
