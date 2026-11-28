@@ -70,7 +70,8 @@ more — see [`examples/README.md`](examples/README.md).
 
 Pick an example or start a new program, press **Run** (F5), and click the screen so it gets your
 keys. Your programs stay in the browser between visits, and you can open and save `.bas` files of
-your own. Nothing is sent anywhere.
+your own. Nothing is sent anywhere. On a phone or tablet the screen gets on-screen controls, a
+gamepad works on any screen, and the IDE installs from the browser to open with no connection.
 
 <table>
   <tr>

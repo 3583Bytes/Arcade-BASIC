@@ -1,0 +1,105 @@
+/* The on-screen pad (pad.js): a D-pad and buttons over the program's screen on a touch
+   screen, sized with it. See-through, and only the buttons take a tap, so the program's own
+   pointer input still works everywhere else on the screen. */
+
+.virtualPad {
+  position: fixed;
+  z-index: 10;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  pointer-events: none;
+  --pad-key: calc(44px * var(--pad-scale, 1));
+  font: 600 16px/1 var(--ui-font, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
+  color: #fff;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.virtualPad[hidden] { display: none; }
+
+.virtualPad .move {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, var(--pad-key));
+  grid-template-rows: repeat(3, var(--pad-key));
+  gap: calc(3px * var(--pad-scale, 1));
+}
+.virtualPad .move .key[data-slot="up"] { grid-area: 1 / 2; }
+.virtualPad .move .key[data-slot="left"] { grid-area: 2 / 1; }
+.virtualPad .move .key[data-slot="right"] { grid-area: 2 / 3; }
+.virtualPad .move .key[data-slot="down"] { grid-area: 3 / 2; }
+
+.virtualPad .actions {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: calc(8px * var(--pad-scale, 1));
+}
+
+.virtualPad .key {
+  pointer-events: auto;
+  touch-action: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--pad-key);
+  height: var(--pad-key);
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .45);
+  border-radius: 50%;
+  background: rgba(12, 14, 18, .42);
+  color: rgba(255, 255, 255, .92);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.virtualPad .key.down { background: rgba(255, 255, 255, .4); border-color: #fff; color: #111; }
+
+.virtualPad .key.a {
+  width: calc(var(--pad-key) * 1.35);
+  height: calc(var(--pad-key) * 1.35);
+  font-size: 1.2em;
+}
+.virtualPad .key.start {
+  width: auto;
+  padding: 0 calc(10px * var(--pad-scale, 1));
+  border-radius: calc(var(--pad-key) / 2);
+  font-size: .8em;
+  letter-spacing: .04em;
+}
+.virtualPad .key.quit {
+  min-width: calc(var(--pad-key) * .85);
+  height: calc(var(--pad-key) * .85);
+  font-size: .85em;
+  opacity: .85;
+}
+
+.virtualPad .dismiss {
+  pointer-events: auto;
+  touch-action: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: calc(26px * var(--pad-scale, 1));
+  height: calc(26px * var(--pad-scale, 1));
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 50%;
+  background: rgba(12, 14, 18, .35);
+  color: rgba(255, 255, 255, .75);
+  font-family: inherit;
+  font-size: calc(15px * var(--pad-scale, 1));
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}

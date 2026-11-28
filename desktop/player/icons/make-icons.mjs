@@ -6,7 +6,8 @@
 //                     over it in place (src/ArcadeBasic.Web/wwwroot/icons.js)
 //   icons/icon.icns   a Mac app's, which `arcade-basic build --desktop` gives the apps it makes
 //   src/ArcadeBasic.Web/wwwroot/icon.png   16 × 16: the IDE's, and File → Export's when you
-//                     don't choose one
+//                     don't choose one; icon-192.png and icon-512.png are the installed
+//                     IDE's (manifest.webmanifest)
 // After changing the picture, run it with Node 22 or later and rebuild the player:
 //   node desktop/player/icons/make-icons.mjs
 
@@ -84,6 +85,8 @@ const files = {
   'icon.ico': await ico(WINDOWS_SIZES),
   'icon.icns': icns(mac),
   '../../../src/ArcadeBasic.Web/wwwroot/icon.png': (await image(PICTURE.length)).png,
+  '../../../src/ArcadeBasic.Web/wwwroot/icon-192.png': (await image(192)).png,
+  '../../../src/ArcadeBasic.Web/wwwroot/icon-512.png': (await image(512)).png,
 };
 for (const [path, data] of Object.entries(files)) {
   writeFileSync(here(path), data);

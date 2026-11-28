@@ -18,6 +18,10 @@ import { createOutline, openGoTo } from './outline.js';
 import { createFiles } from './files.js';
 import { createExport } from './export.js';
 
+// The offline copy keeps up to 1000 files' URLs (main.js hands them to sw.js); the default
+// buffer is 250, and the runtime alone can be more.
+performance.setResourceTimingBufferSize?.(1000);
+
 // .NET starts loading straight away; the editor works meanwhile.
 const loadingNet = (async () => {
   const { getAssemblyExports, getConfig, runMain, setModuleImports } = await dotnet.create();
@@ -307,6 +311,7 @@ function start(text, onHalt, doc = null, stopAtFirst = false, program = null) {
   if (stopAtFirst) P.PauseAt(PAUSE);
   lastVariables = new Map();
   run = { ...newRun(), waiting: false, waitingPoint: false, paused: false, onHalt, doc, files, docs };
+  input.pad?.newRun();                   // (touch controls appear at once, and after a Restart)
   syncBreakpoints();
   documents.setRunning(doc);
   $('stop').disabled = false;
@@ -641,14 +646,16 @@ inputRow.addEventListener('submit', e => {
   P.ProvideInput(inputLine.value);
   inputRow.style.display = 'none';
   run.waiting = false;
+  input.pad?.refresh();                 // (the controls come back from over the input line)
   canvas.focus();
 });
 
 // Keys go to the program only from the Output view (so typing in the editor doesn't), and
 // not while it's reading a line; the page's own shortcuts (F5, Ctrl+S, …) are taken first.
-connectInput(screen, canvas, {
+const input = connectInput(screen, canvas, {
   keys: $('runPane'), program: () => P, audio, wanted: e => e.target !== inputLine,
   onPress: () => { if (run?.waitingPoint) { run.waitingPoint = false; canvas.style.cursor = ''; } },
+  pad: { active: () => !!run && !run.waiting },
 });
 
 let lastStats = 0;
@@ -1056,6 +1063,25 @@ $('run').disabled = false;
 $('loading').textContent = '';
 showDebugControls();
 showVariables(false);
+
+// Installable, and offline after the first visit: the browser's Install (or Safari's Add to
+// Home Screen) uses manifest.webmanifest, and sw.js keeps the page and the runtime it loads.
+// The worker starts after this page did, so the page hands it what it fetched — otherwise
+// only a second visit would be offline. Not on a development server, where a cached page
+// would hide the edit just made.
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  window.addEventListener('load', async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('./sw.js');
+      await navigator.serviceWorker.ready;
+      const urls = performance.getEntriesByType('resource').map(entry => entry.name)
+        .filter(url => url.startsWith(location.origin) && !url.includes('/results'));
+      urls.push(location.href.split('#')[0]);
+      const worker = registration.active ?? registration.waiting ?? registration.installing ?? navigator.serviceWorker.controller;
+      worker?.postMessage({ type: 'warm', urls: [...new Set(urls)] });
+    } catch { /* (no service worker: the page still works) */ }
+  });
+}
 
 // -- ?bench=1 and the self-tests -----------------------------------------------------------------
 const params = new URLSearchParams(location.search);

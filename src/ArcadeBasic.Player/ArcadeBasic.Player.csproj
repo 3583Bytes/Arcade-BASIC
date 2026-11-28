@@ -28,6 +28,8 @@
 
   <ItemGroup>
     <Content Include="..\ArcadeBasic.Web\wwwroot\screen.js" Link="wwwroot\screen.js" />
+    <Content Include="..\ArcadeBasic.Web\wwwroot\pad.js" Link="wwwroot\pad.js" />
+    <Content Include="..\ArcadeBasic.Web\wwwroot\pad.css" Link="wwwroot\pad.css" />
     <Content Include="..\ArcadeBasic.Web\wwwroot\runner.js" Link="wwwroot\runner.js" />
     <Content Include="..\ArcadeBasic.Web\wwwroot\audio.js" Link="wwwroot\audio.js" />
     <Content Include="..\ArcadeBasic.Web\wwwroot\files.js" Link="wwwroot\files.js" />

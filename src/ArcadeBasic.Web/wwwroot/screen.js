@@ -5,6 +5,8 @@
 // The canvas is drawn at the screen's real pixel density (fit), and straight lines are
 // snapped to the pixel grid, so every line is crisp and the same weight.
 
+import { attachPad } from './pad.js';
+
 // CanvasGraphicsDevice command codes.
 const COLOR = 2, LINES = 3, AREA = 4, POINTS = 5, TEXT = 6, LINE_STYLE = 7, POINT_STYLE = 8, CELLS = 9, PALETTE = 10,
   TEXT_STYLE = 11;
@@ -254,7 +256,7 @@ export function createScreen(canvas, { glow = () => false } = {}) {
 /** Pass keys (from `keys`: the canvas, or the whole window) and the pointer over the
  *  canvas on to the program (`program()`: the .NET side, once loaded). `wanted(e)` can
  *  keep a key from it; `onPress` hears each press of the pointer. */
-export function connectInput(screen, canvas, { keys = canvas, program, audio, wanted = () => true, onPress = () => {} }) {
+export function connectInput(screen, canvas, { keys = canvas, program, audio, wanted = () => true, onPress = () => {}, pad = null }) {
   keys.addEventListener('keydown', e => {
     audio.unlock();                       // (a key press: the browser now allows sound)
     if (e.ctrlKey || e.metaKey || e.altKey || !wanted(e) || !program()) return;
@@ -307,4 +309,8 @@ export function connectInput(screen, canvas, { keys = canvas, program, audio, wa
     tell(e, held | 2);
     tell(e, held & ~2);
   });
+
+  // `pad` asks for the on-screen controls (pad.js); the returned handle shows them for a
+  // new run and refreshes them when the program resumes from an INPUT.
+  return { pad: pad ? attachPad(canvas, { program, audio, ...pad }) : null };
 }

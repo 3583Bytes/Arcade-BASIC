@@ -91,6 +91,18 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   until it's played and background (`MB`) music doesn't, up to GW-BASIC's 32 tones.
   The browser allows sound after the first click or key press (Run counts), and the
   Sound box turns it off. The arcade examples have sound effects.
+- **A phone or tablet**: on a touch screen the program's screen gets a pad over it — a
+  D-pad, a big A (Space), Q (quit) and Start (Enter) — and the keys it sends are the ones
+  programs already read, so the arcade examples play; a held direction repeats as a
+  keyboard's does. A gamepad works on any screen, wired or wireless: its D-pad or left stick
+  moves, A (or X) is Space, B is Q and Start is Enter. The × in the corner hides the pad for
+  the rest of that run (mouse-driven programs don't need it). `?pad` shows the pad on a
+  computer. The pad is `wwwroot/pad.js`; the player page has it too.
+- **Offline, installed**: the page installs from the browser (Install in Chrome and Edge,
+  Add to Home Screen in Safari). A service worker (`wwwroot/sw.js`, from
+  `manifest.webmanifest`) keeps the page and the runtime it loads, so once it has opened it
+  opens and runs with no connection; pages still come from the network first, so a new
+  deploy shows up on the next load.
 - **Links**: the address names the example showing (`…/Arcade-BASIC/#breakout`),
   and *File → Copy a link* puts a whole program, compressed, in the address
   (`#code=…`). *Copy a link to play this program* makes a play link (`#play=…`):
@@ -195,6 +207,8 @@ npm ci && npm run build
 | `BrowserAudio.cs` | `IAudioDevice` + `IAudioQueue`: collects tones for the page |
 | `wwwroot/main.js` | the IDE: running and debugging, output and input, menus, shortcuts, themes, links, play links |
 | `wwwroot/screen.js` | the program's screen (shared with the player): frames drawn on the canvas (optional phosphor glow), keys and the pointer passed on |
+| `wwwroot/pad.js`, `wwwroot/pad.css` | a touch screen's controls over the screen, and gamepads (shared with the player): the keys they send |
+| `wwwroot/sw.js`, `wwwroot/manifest.webmanifest` | installed and offline: the service worker that keeps what the page loads, and the web app manifest |
 | `wwwroot/runner.js` | stepping a program from animation frames, waiting out `SLEEP` and sound (shared with the player) |
 | `wwwroot/editor.js` | the CodeMirror editor: BASIC colouring, problems, runtime-error line, completion, go to definition, breakpoints, the paused line, values on hover |
 | `wwwroot/documents.js` | the tabs: examples, files (open, save, drop), changes, what's kept in the browser |

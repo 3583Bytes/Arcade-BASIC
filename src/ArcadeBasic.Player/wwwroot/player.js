@@ -48,10 +48,11 @@ function appendOutput(text, cls = '') {
 }
 
 // Keys go to the program wherever the focus is — except while it's reading a line.
-connectInput(screen, canvas, {
+const input = connectInput(screen, canvas, {
   keys: window, program: () => run && P, audio,
   wanted: e => e.target !== inputLine,
   onPress: () => { if (run?.waitingPoint) { run.waitingPoint = false; canvas.style.cursor = ''; } },
+  pad: { active: () => !!run && !run.waiting },
 });
 
 inputRow.addEventListener('submit', e => {
@@ -61,6 +62,7 @@ inputRow.addEventListener('submit', e => {
   P.ProvideInput(inputLine.value);
   inputRow.style.display = 'none';
   run.waiting = false;
+  input.pad?.refresh();
   canvas.focus();
 });
 
@@ -179,6 +181,7 @@ say('');
 audio.reset();
 audio.unlock();             // (a desktop window may allow sound straight away; a browser waits for a key or click)
 run = { ...newRun(), waiting: false, waitingPoint: false };
+input.pad?.newRun();
 canvas.focus();
 requestAnimationFrame(tick);
 if (report) setTimeout(() => sendReport(), 3000);
