@@ -464,6 +464,21 @@ public class AnalyzerTests
         info.Arithmetic.Should().Be(ArithmeticMode.Native);
     }
 
+    [Fact]
+    public void OpenOrganizationRandomIsRejected()
+    {
+        // The parser accepts RANDOM for the planned file-I/O phase, but the VM
+        // only opens sequential files; refuse it instead of silently doing that.
+        var (_, diags) = Analyze("OPEN #1: NAME \"data.txt\", ORGANIZATION RANDOM");
+        diags.All.Where(d => d.Severity == DiagnosticSeverity.Error).Should().ContainSingle()
+            .Which.Should().Match<Diagnostic>(d =>
+                d.Code == Analyzer.ErrUnsupportedOrganization &&
+                d.Message == "ORGANIZATION RANDOM is not supported yet" &&
+                d.Hint == "use SEQUENTIAL or STREAM");
+
+        Analyze("OPEN #1: NAME \"data.txt\", ORGANIZATION SEQUENTIAL").Diagnostics.HasErrors.Should().BeFalse();
+    }
+
     // -- Helpers ---------------------------------------------------------
 
     private static Stmt? FindFirst(SemanticInfo info, Type kind)

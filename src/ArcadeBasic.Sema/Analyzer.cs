@@ -31,6 +31,7 @@ public sealed class Analyzer
     public const string ErrGraphics = "FB0310";
     public const string ErrArithmeticConflict = "FB0311";
     public const string ErrModule = "FB0312";
+    public const string ErrUnsupportedOrganization = "FB0313";
 
     /// <summary>The supplied functions and constants (SIN, CHR$, PI, …), upper-case — for
     /// editors to highlight and complete.</summary>
@@ -778,6 +779,12 @@ public sealed class Analyzer
             case OpenStmt op:
                 ExpectType(op.Channel, AnalyzeExpr(op.Channel, scope), BasicType.Numeric, "OPEN channel");
                 ExpectType(op.Name, AnalyzeExpr(op.Name, scope), BasicType.String, "OPEN file name");
+                if (op.Organization == OpenOrganization.Random)
+                {
+                    _diags.Error(ErrUnsupportedOrganization, op.Span,
+                        "ORGANIZATION RANDOM is not supported yet",
+                        "use SEQUENTIAL or STREAM");
+                }
                 break;
             case CloseStmt cs:
                 ExpectType(cs.Channel, AnalyzeExpr(cs.Channel, scope), BasicType.Numeric, "CLOSE channel");
