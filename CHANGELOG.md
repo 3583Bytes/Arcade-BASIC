@@ -11,12 +11,14 @@ the last one. Releases before 2.0.0 are on the
 
 - **Play on a phone**: on a touch screen the program's screen gets a pad over it — a D-pad,
   A for Space, Q to quit and Start for Enter — sending the keys programs already answer, so
-  no game had to change. A gamepad works on any screen (A or X, B, Start), and `?pad` shows
-  the pad on a computer. The player page carries the pad too, so an exported game plays
-  without a keyboard.
+  no game had to change. A program that only prints gets the pad under its output instead,
+  and its buttons stay at least 44 px. A gamepad works on any screen (A or X, B, Start), and
+  `?pad` shows the pad on a computer. The player page carries the pad too, so an exported
+  game plays without a keyboard.
 - **Install the IDE**: it installs from the browser (Install in Chrome and Edge, Add to Home
-  Screen in Safari) and then opens with no connection — a service worker keeps the page and
-  the runtime it loads, and still fetches new deploys when there is one.
+  Screen in Safari) and then opens with no connection — a service worker, started as the
+  page loads, keeps the page and the runtime it loads, and still fetches new deploys when
+  there is one.
 - **The IDE has three views**, tabs under the toolbar: **Code** (the editor, with the
   debugger's Variables beside it), **Output** (the program's screen, as large as fits,
   what it prints, its input line) and **Console** (problems, and what each run did).

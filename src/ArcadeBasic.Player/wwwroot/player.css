@@ -5,6 +5,7 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
+  position: relative;          /* (the pad docks at the bottom of the page: pad.css) */
   background: #000; color: var(--text); font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace;
   display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
 }

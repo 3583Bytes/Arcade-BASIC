@@ -94,15 +94,19 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
 - **A phone or tablet**: on a touch screen the program's screen gets a pad over it — a
   D-pad, a big A (Space), Q (quit) and Start (Enter) — and the keys it sends are the ones
   programs already read, so the arcade examples play; a held direction repeats as a
-  keyboard's does. A gamepad works on any screen, wired or wireless: its D-pad or left stick
-  moves, A (or X) is Space, B is Q and Start is Enter. The × in the corner hides the pad for
+  keyboard's does. A program that only prints gets the pad along the bottom of its output
+  instead, so a text adventure that reads keys plays too (one that asks for a typed line
+  still needs the keyboard); its buttons stay at least 44 px, the size a thumb can hit.
+  A gamepad works on any screen, wired or wireless: its D-pad or left stick moves, A (or X)
+  is Space, B is Q and Start is Enter. The × in the corner hides the pad for
   the rest of that run (mouse-driven programs don't need it). `?pad` shows the pad on a
   computer. The pad is `wwwroot/pad.js`; the player page has it too.
 - **Offline, installed**: the page installs from the browser (Install in Chrome and Edge,
   Add to Home Screen in Safari). A service worker (`wwwroot/sw.js`, from
-  `manifest.webmanifest`) keeps the page and the runtime it loads, so once it has opened it
-  opens and runs with no connection; pages still come from the network first, so a new
-  deploy shows up on the next load.
+  `manifest.webmanifest`) keeps the page and the runtime it loads, so once it has finished
+  loading once it opens and runs with no connection; it starts as the editor loads, so even
+  a first visit that ends early keeps the shell. Pages still come from the network first
+  (revalidating the copy the browser holds), so a new deploy shows up on the next load.
 - **Links**: the address names the example showing (`…/Arcade-BASIC/#breakout`),
   and *File → Copy a link* puts a whole program, compressed, in the address
   (`#code=…`). *Copy a link to play this program* makes a play link (`#play=…`):

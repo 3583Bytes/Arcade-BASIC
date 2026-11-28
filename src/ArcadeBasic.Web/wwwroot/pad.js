@@ -6,7 +6,9 @@
 // Each button sends the key a program already answers — the arrows, Space, Enter and Q —
 // through the same Playground KeyDown/KeyUp the keyboard uses, so a game needs no change to
 // play on a phone. The pad shows when the primary pointer is coarse (a touch screen) or with
-// ?pad in the address; a gamepad works wherever one is connected.
+// ?pad in the address; a gamepad works wherever one is connected. A program that only prints
+// has no canvas to sit over, so the pad is docked under its output instead — text adventures
+// and quizzes play too.
 
 /** The pad's buttons: the key each sends (KeyboardEvent.code and .key, as the keyboard
  *  gives them, so INKEY$ sees the same text) and how it's labelled. */
@@ -66,6 +68,7 @@ export function gamepadKeys(pad, previous = new Set()) {
 export function attachPad(canvas, { program, audio, active = () => true }) {
   const forced = new URLSearchParams(location.search).has('pad');
   const coarse = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+  const host = canvas.parentElement ?? document.body;   // (the panel that goes full screen)
 
   const pad = document.createElement('div');
   pad.className = 'virtualPad';
@@ -156,7 +159,10 @@ export function attachPad(canvas, { program, audio, active = () => true }) {
   move.append(...['up', 'left', 'down', 'right'].map(slot => makeButton(slot, 'key')));
   const actions = document.createElement('div');
   actions.className = 'actions';
-  actions.append(makeButton('q', 'key quit'), makeButton('a', 'key a'), makeButton('start', 'key start'));
+  const side = document.createElement('div');   // (Start over Q: two thumb-sized keys still fit
+  side.className = 'side';                      //  beside A on the narrowest phone)
+  side.append(makeButton('start', 'key start'), makeButton('q', 'key quit'));
+  actions.append(makeButton('a', 'key a'), side);
   const dismiss = document.createElement('button');
   dismiss.type = 'button';
   dismiss.className = 'dismiss';
@@ -172,7 +178,7 @@ export function attachPad(canvas, { program, audio, active = () => true }) {
   pad.append(move, actions, dismiss);
   // Inside the screen's own panel, so it stays put when the panel goes full screen (the
   // Fullscreen API shows the fullscreen element and what's inside it, nothing else).
-  (canvas.parentElement ?? document.body).append(pad);
+  host.append(pad);
 
   function pollGamepads() {
     let list = [];
@@ -194,13 +200,28 @@ export function attachPad(canvas, { program, audio, active = () => true }) {
     }
   }
 
-  /** Size and place the pad over the screen — or hide it when it isn't wanted. */
+  /** Size and place the pad over the screen — or dock it under the output when a program
+   *  only prints — and hide it when it isn't wanted. */
   function place() {
     const box = canvas.getBoundingClientRect();
-    const wanted = !dismissed && (forced || coarse?.matches === true) && box.width > 2 && box.height > 2;
+    const wanted = !dismissed && (forced || coarse?.matches === true);
     if (!wanted) return hide();
+    const overScreen = box.width > 2 && box.height > 2;
     pad.hidden = false;
-    pad.style.setProperty('--pad-scale', Math.min(1.25, Math.max(0.8, box.height / 420)).toFixed(2));
+    pad.classList.toggle('docked', !overScreen);
+    host.classList.toggle('pad-docked', !overScreen);
+    // Keys stay at least 44 px (the touch guideline) and grow with a big screen; the pad is
+    // sized to fit a phone in portrait without shrinking below that.
+    const scale = overScreen ? Math.min(1.25, Math.max(1, box.height / 420)) : 1;
+    pad.style.setProperty('--pad-scale', scale.toFixed(2));
+    if (!overScreen) {
+      for (const property of ['left', 'top', 'width', 'height']) pad.style.removeProperty(property);
+      // Leave room under the output to scroll its last lines clear of the bar.
+      const room = `${pad.offsetHeight + 10}px`;
+      if (host.style.getPropertyValue('--pad-space') !== room) host.style.setProperty('--pad-space', room);
+      return;
+    }
+    host.style.removeProperty('--pad-space');
     pad.style.left = `${box.left}px`;
     pad.style.top = `${box.top}px`;
     pad.style.width = `${box.width}px`;
@@ -209,6 +230,8 @@ export function attachPad(canvas, { program, audio, active = () => true }) {
 
   function hide() {
     pad.hidden = true;
+    host.classList.remove('pad-docked');
+    host.style.removeProperty('--pad-space');
     for (const button of buttons.values()) button.classList.remove('down');
     releaseIf(source => typeof source === 'number');      // (fingers; a gamepad plays on)
   }

@@ -18,9 +18,30 @@ import { createOutline, openGoTo } from './outline.js';
 import { createFiles } from './files.js';
 import { createExport } from './export.js';
 
-// The offline copy keeps up to 1000 files' URLs (main.js hands them to sw.js); the default
-// buffer is 250, and the runtime alone can be more.
+// The offline copy keeps up to 1000 files' URLs (sw.js keeps the first 400 of them); the
+// default buffer is 250, and the runtime alone can be more.
 performance.setResourceTimingBufferSize?.(1000);
+
+// Installable, and offline after the first visit: the browser's Install (or Safari's Add to
+// Home Screen) uses manifest.webmanifest, and sw.js keeps the page and the runtime it loads.
+// The worker starts now, while .NET loads: it then sees (and keeps) the assemblies fetched
+// from here on, and the page also hands over what it fetched before the worker took over —
+// so a first visit that ends early still leaves the app shell behind. Not on a development
+// server, where a cached page would hide the edit just made.
+const offlineWanted = 'serviceWorker' in navigator && location.protocol === 'https:' &&
+  !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+function startOffline() {
+  if (!offlineWanted) return;
+  navigator.serviceWorker.register('./sw.js').then(async registration => {
+    await navigator.serviceWorker.ready;
+    const urls = performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(url => url.startsWith(location.origin) && !url.includes('/results'));
+    urls.push(location.href.split('#')[0]);
+    const worker = registration.active ?? registration.waiting ?? registration.installing ?? navigator.serviceWorker.controller;
+    worker?.postMessage({ type: 'warm', urls: [...new Set(urls)] });
+  }).catch(() => { /* (no service worker: the page still works) */ });
+}
+startOffline();               // (the shell and scripts now; the runtime again once .NET is here)
 
 // .NET starts loading straight away; the editor works meanwhile.
 const loadingNet = (async () => {
@@ -646,7 +667,7 @@ inputRow.addEventListener('submit', e => {
   P.ProvideInput(inputLine.value);
   inputRow.style.display = 'none';
   run.waiting = false;
-  input.pad?.refresh();                 // (the controls come back from over the input line)
+  input.pad?.refresh();                 // (the controls come back)
   canvas.focus();
 });
 
@@ -1064,29 +1085,7 @@ $('loading').textContent = '';
 showDebugControls();
 showVariables(false);
 
-// Installable, and offline after the first visit: the browser's Install (or Safari's Add to
-// Home Screen) uses manifest.webmanifest, and sw.js keeps the page and the runtime it loads.
-// The worker starts after this page did, so the page hands it what it fetched — otherwise
-// only a second visit would be offline. Not on a development server, where a cached page
-// would hide the edit just made.
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
-  const startOffline = async () => {
-    try {
-      const registration = await navigator.serviceWorker.register('./sw.js');
-      await navigator.serviceWorker.ready;
-      const urls = performance.getEntriesByType('resource').map(entry => entry.name)
-        .filter(url => url.startsWith(location.origin) && !url.includes('/results'));
-      urls.push(location.href.split('#')[0]);
-      const worker = registration.active ?? registration.waiting ?? registration.installing ?? navigator.serviceWorker.controller;
-      worker?.postMessage({ type: 'warm', urls: [...new Set(urls)] });
-    } catch { /* (no service worker: the page still works) */ }
-  };
-  // This module's top-level awaits don't hold back the window's load event: it fires while
-  // .NET is still starting. So by the time this line runs the event may already have fired;
-  // start now instead of waiting for one that isn't coming.
-  if (document.readyState === 'complete') startOffline();
-  else window.addEventListener('load', startOffline, { once: true });
-}
+startOffline();                  // (again, now that .NET has fetched the runtime)
 
 // -- ?bench=1 and the self-tests -----------------------------------------------------------------
 const params = new URLSearchParams(location.search);

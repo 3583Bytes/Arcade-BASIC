@@ -1,6 +1,7 @@
 /* The on-screen pad (pad.js): a D-pad and buttons over the program's screen on a touch
    screen, sized with it. See-through, and only the buttons take a tap, so the program's own
-   pointer input still works everywhere else on the screen. */
+   pointer input still works everywhere else on the screen. A program that only prints gets
+   the pad as a bar under its output (.docked) instead. */
 
 .virtualPad {
   position: fixed;
@@ -9,10 +10,10 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px;
+  gap: calc(10px * var(--pad-scale, 1));
+  padding: calc(10px * var(--pad-scale, 1));
   pointer-events: none;
-  --pad-key: calc(44px * var(--pad-scale, 1));
+  --pad-key: calc(44px * var(--pad-scale, 1));   /* (never below 44 px: pad.js floors the scale at 1) */
   font: 600 16px/1 var(--ui-font, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif);
   color: #fff;
   -webkit-user-select: none;
@@ -20,6 +21,34 @@
   -webkit-touch-callout: none;
 }
 .virtualPad[hidden] { display: none; }
+
+/* No canvas yet (a program that only prints): a bar at the bottom of the pane, over the
+   output, with room under the text to scroll its last lines clear. Its keys wrap — one row
+   beside the arrows when there's width, two when there isn't — so it fits a short pane. */
+.virtualPad.docked {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: auto;
+  flex: none;
+  flex-flow: row wrap;
+  justify-content: center;
+  align-items: center;
+  gap: calc(6px * var(--pad-scale, 1));
+  padding: calc(6px * var(--pad-scale, 1)) calc(10px * var(--pad-scale, 1));
+  padding-right: calc(54px * var(--pad-scale, 1));   /* (room for the 44 px ×, so it never covers Q) */
+  background: linear-gradient(to top, rgba(12, 14, 18, .62), rgba(12, 14, 18, 0));
+}
+.virtualPad.docked .move {
+  display: flex;
+  gap: calc(6px * var(--pad-scale, 1));
+}
+.virtualPad.docked .move .key { grid-area: auto; }
+.virtualPad.docked .actions { justify-content: center; }
+.virtualPad.docked .side { flex-direction: row; }
+.pad-docked #output { padding-bottom: var(--pad-space, 132px); }
 
 .virtualPad .move {
   flex: none;
@@ -38,6 +67,11 @@
   display: flex;
   align-items: flex-end;
   gap: calc(8px * var(--pad-scale, 1));
+}
+.virtualPad .side {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--pad-scale, 1));
 }
 
 .virtualPad .key {
@@ -73,10 +107,8 @@
   letter-spacing: .04em;
 }
 .virtualPad .key.quit {
-  min-width: calc(var(--pad-key) * .85);
-  height: calc(var(--pad-key) * .85);
-  font-size: .85em;
-  opacity: .85;
+  font-size: .9em;
+  opacity: .9;
 }
 
 .virtualPad .dismiss {
@@ -89,15 +121,15 @@
   position: absolute;
   top: 2px;
   right: 2px;
-  width: calc(26px * var(--pad-scale, 1));
-  height: calc(26px * var(--pad-scale, 1));
+  width: var(--pad-key);
+  height: var(--pad-key);
   padding: 0;
   border: 1px solid rgba(255, 255, 255, .35);
   border-radius: 50%;
   background: rgba(12, 14, 18, .35);
   color: rgba(255, 255, 255, .75);
   font-family: inherit;
-  font-size: calc(15px * var(--pad-scale, 1));
+  font-size: calc(18px * var(--pad-scale, 1));
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
