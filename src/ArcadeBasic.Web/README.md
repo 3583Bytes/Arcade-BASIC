@@ -40,7 +40,12 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   API) a program stays linked to its file
   and Save writes straight back to it, even after a reload; Firefox and Safari open
   with a file picker and save by downloading. A file's line endings are kept as they
-  were.
+  were. *File → Save the example to a folder…* writes every file of a bundled
+  example, changes included, into a folder you choose, and makes that folder the
+  project, its files linked — how a bundled example becomes a project of your own.
+  The folder's other `.bas` files come too, just as *Open a folder* would list them.
+  Without a folder picker (Firefox, Safari) the example downloads as a zip containing
+  the project folder; unzip it, then open it with *File → Open a folder…*.
 - **Program files**: the files programs write (`OPEN #1: NAME "todo.board", ACCESS
   OUTPUT`) are kept in the browser — the page copies what a running program writes
   into local storage, and puts it back in the program's folder when it starts — so
@@ -192,7 +197,7 @@ the board, and what it saved; `?selftest=page` reports which program the address
 the tabs; `?selftest=ide` (`wwwroot/selftest.js`) uses the editor as a person
 would — colours, themes, problems, runtime errors, completion, go-to-definition,
 tabs, the project panel and multi-file projects, Save (catching the download), line endings,
-links, play links, sound timing and Web
+saving an example as a project folder (or a zip), links, play links, sound timing and Web
 Audio (oscillators started, with the test profile allowing autoplay), and the
 debugger (breakpoints, stepping, the Variables panel, values on hover), the views
 (Run shows Output, Alt+1/2/3), and the

@@ -102,8 +102,9 @@ const documents = createDocuments({
   editor, tabs: $('tabs'), project: $('project'), ask, notify, onShow: shown,
   // Opening a folder always shows its files. A multi-file example shows them the
   // first time too, then the Files toggle's remembered choice is respected.
-  onProject: (name, kind) => {
-    if (kind === 'folder' || store.get('arcade-basic.projectPanel') == null) toggleProject(true);
+  onProject: (name, kind, showFiles) => {
+    updateSaveExample();
+    if (kind === 'folder' || (showFiles && store.get('arcade-basic.projectPanel') == null)) toggleProject(true);
   },
   exampleSource: name => P.ExampleSource(name).replace(/\r\n?/g, '\n'),
 });
@@ -112,6 +113,7 @@ const documents = createDocuments({
 function shown(doc) {
   document.title = `${doc.dirty ? '● ' : ''}${doc.name} — Arcade BASIC`;
   showFileInfo();
+  updateSaveExample();
   showOutline();
   showCursor();
   // The address names an example (…/#breakout), so a link can open it. A library
@@ -256,22 +258,39 @@ function ask({ title, message = '', input = null, buttons }) {
     const field = dialog.querySelector('input');
     field.hidden = input == null;
     field.value = input ?? '';
+    let settled = false, watching = 0;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      clearInterval(watching);
+      resolve(!value ? null : input != null ? field.value.trim() || null : value);
+    };
     const row = dialog.querySelector('.buttons');
     row.replaceChildren(...buttons.map(b => {
       const button = document.createElement('button');
       button.textContent = b.label;
       button.value = b.value ?? '';
       if (b.kind) button.className = b.kind;
+      // Some browsers close the dialog without sending its close event; settle from
+      // the click once the form has closed it (the close event, where sent, comes first).
+      button.addEventListener('click', () => setTimeout(() => { if (!dialog.open) finish(button.value); }, 0));
       return button;
     }));
     const primary = buttons.find(b => b.kind === 'primary')?.value ?? '';
-    field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); dialog.close(primary); } };
-    dialog.returnValue = '';
-    dialog.onclose = () => {
-      const value = dialog.returnValue;
-      resolve(!value ? null : input != null ? field.value.trim() || null : value);
+    field.onkeydown = e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const value = primary;
+      dialog.close(primary);
+      setTimeout(() => { if (!dialog.open) finish(value); }, 0);
     };
+    dialog.returnValue = '';
+    dialog.onclose = () => finish(dialog.returnValue);
+    dialog.oncancel = () => setTimeout(() => { if (!dialog.open) finish(''); }, 0);
     dialog.showModal();
+    // And if a browser closes it without the close event at all (some Chromium
+    // builds), settle from the dialog's state, whatever closed it.
+    watching = setInterval(() => { if (!dialog.open) finish(dialog.returnValue); }, 50);
     if (input != null) { field.focus(); field.select(); } else row.querySelector('.primary')?.focus();
   });
 }
@@ -830,6 +849,7 @@ const actions = {
   openFolder: () => documents.openFolder(),
   save: () => documents.save(),
   saveAs: () => documents.save(documents.active, true),
+  saveExample: () => documents.saveExample(),
   share: () => shareLink(false),
   sharePlay: () => shareLink(true),
   picture: () => { if (documents.active) insertPicture(editor.view, { key: documents.active.name, ask }); },
@@ -843,6 +863,17 @@ const actions = {
 };
 if (!('CompressionStream' in window))
   for (const item of document.querySelectorAll('[data-action^="share"]')) item.disabled = true;
+// Save the example: only an example project can go this way, and without a folder
+// picker it comes as a zip to unzip and open as a folder.
+const saveExampleItem = document.querySelector('[data-action="saveExample"]');
+function updateSaveExample() {
+  if (!saveExampleItem) return;   // (a cached page from before the action)
+  const example = documents.project?.kind === 'example';
+  saveExampleItem.disabled = !example;
+  saveExampleItem.textContent = documents.canPickFolder ? 'Save the example to a folder…' : 'Download the example as a zip…';
+  saveExampleItem.title = example ? '' : `Open a bundled example from the Examples menu to ${
+    documents.canPickFolder ? 'save it as a project folder' : 'download it as a zip'}`;
+}
 $('projectOpen').addEventListener('click', () => actions.openFolder());
 
 // The File and Help menus.

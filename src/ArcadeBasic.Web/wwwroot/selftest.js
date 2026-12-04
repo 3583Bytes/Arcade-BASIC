@@ -768,6 +768,123 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
     return { tabs: session.docs.map(d => `${d.name}${d.saved != null ? ' (changed)' : ''}`), active: session.docs.find(d => d.id === session.active)?.name };
   });
 
+  await step('saveExample', async () => {
+    // File → Save the example to a folder: maze3d's program and both libraries are
+    // written, a program already in the folder comes too, and the folder becomes the
+    // project. A browser without a folder picker gets a zip instead; a fake folder
+    // handle stands in for the picker, so both halves are checked.
+    const select = $('examples');
+    select.value = 'maze3d.bas';
+    select.dispatchEvent(new Event('change'));
+    await pause(50);
+    const sources = documents.projectSources();
+    const picker = window.showDirectoryPicker;
+    const restorePicker = () => { window.showDirectoryPicker = picker; };
+    const before = downloads.length;
+    let zipped;
+    try {
+      window.showDirectoryPicker = undefined;
+      const downloaded = await documents.saveExample();
+      const file = downloads[before];
+      const packed = file ? await unzip(new Uint8Array(await (await fetch(file.href)).arrayBuffer())) : new Map();
+      const folder = documents.project.name;
+      const text = name => packed.has(`${folder}/${name}`) ? new TextDecoder().decode(packed.get(`${folder}/${name}`)) : null;
+      zipped = { downloaded, name: file?.name, folder, entries: [...packed.keys()].sort(),
+                 insideFolder: [...packed.keys()].every(name => name.startsWith(folder + '/')),
+                 same: sources.every(source => text(source.name) === source.text) };
+    } finally {
+      restorePicker();
+    }
+
+    // A folder with a program of its own already in it.
+    const written = new Map([['handy.bas', '! handy.bas — already in the folder\n']]);
+    const handles = new Map();
+    const handle = name => {
+      if (!handles.has(name)) handles.set(name, {
+        name, kind: 'file',
+        async getFile() { return new File([written.get(name) ?? ''], name); },
+        async createWritable() { return { write: async data => written.set(name, data), close: async () => {} }; },
+        async isSameEntry(other) { return other === handles.get(name); },
+      });
+      return handles.get(name);
+    };
+    const folder = {
+      name: 'maze3d-folder', kind: 'directory',
+      async getFileHandle(name, options = {}) {
+        if (!written.has(name) && !options.create) {
+          const missing = new Error(`${name} is not there`); missing.name = 'NotFoundError'; throw missing;
+        }
+        return handle(name);
+      },
+      async *values() { for (const name of written.keys()) yield handle(name); },
+    };
+    const item = document.querySelector('[data-action="saveExample"]');
+    try {
+      window.showDirectoryPicker = async () => folder;
+      const savedToFolder = await documents.saveExample();
+      const projectFiles = () => documents.project.files.map(f => [f.name, f.kind]);
+      const first = { files: projectFiles(), kind: documents.project.kind, name: documents.project.name,
+                      exampleTag: !document.querySelector('#project .projectKind').hidden };
+      // It's a folder project now, so the example action is refused (and disabled).
+      const againWithoutExample = await documents.saveExample();
+      const disabledAfter = item.disabled;
+      // Open the example again (as the Examples menu does), and save over those files.
+      select.value = 'maze3d.bas';
+      select.dispatchEvent(new Event('change'));
+      await pause(50);
+      const enabledAgain = !item.disabled;
+      const again = documents.saveExample();
+      const askedReplace = await answer('replace');
+      const replaced = await again;
+      const active = documents.active, name = active.name;
+      // Saving the program writes through the folder's handle.
+      setText('! changed after saving the example\n' + view.state.doc.toString());
+      const saved = await documents.save();
+      const throughHandle = written.get(name)?.startsWith('! changed after saving');
+      return { zipped, writtenNames: [...written.keys()].sort(), savedToFolder, first,
+               againWithoutExample, disabledAfter, enabledAgain, askedReplace, replaced,
+               fileLinked: active.handle === handle(name), saveLinked: saved && throughHandle,
+               dirty: active.dirty, activeKind: active.kind,
+               project: { kind: documents.project.kind, name: documents.project.name, files: projectFiles() } };
+    } finally {
+      restorePicker();
+    }
+  });
+
+  await step('saveExampleMenu', async () => {
+    // Choosing a bundled example from the menu must enable the action even when its
+    // program tab was already open (single-file and multi-file examples).
+    const item = document.querySelector('[data-action="saveExample"]');
+    const select = $('examples');
+    const source = name => P.ExampleSource(name);
+    const single = P.Examples().find(name =>
+      !/@library/i.test(source(name).split('\n', 1)[0]) &&
+      !/^\s*(?:\d+\s+)?LIBRARY\s/mi.test(source(name)));
+
+    await documents.openProject('menu-test-folder', [{ name: 'only.bas', text: '10 END\n' }]);
+    const folderBefore = { disabled: item.disabled, kind: documents.project.kind };
+    let singleState = null;
+    if (single) {
+      documents.openExample(single);                       // a tab, not the project
+      const before = item.disabled;
+      select.value = single;
+      select.dispatchEvent(new Event('change'));
+      await pause(50);
+      singleState = { before, disabled: item.disabled, kind: documents.project.kind,
+                      files: documents.project.files.length, active: documents.active.name };
+    }
+
+    await documents.openProject('menu-test-folder-2', [{ name: 'only.bas', text: '10 END\n' }]);
+    documents.openExample('maze3d.bas');
+    const multiBefore = item.disabled;
+    select.value = 'maze3d.bas';
+    select.dispatchEvent(new Event('change'));
+    await pause(50);
+    return { single, folderBefore, singleState,
+             multi: { before: multiBefore, disabled: item.disabled, kind: documents.project.kind,
+                      files: documents.project.files.length, active: documents.active.name } };
+  });
+
   HTMLAnchorElement.prototype.click = click;
   await fetch('/results', { method: 'POST', body: JSON.stringify(result, null, 2) });
 }

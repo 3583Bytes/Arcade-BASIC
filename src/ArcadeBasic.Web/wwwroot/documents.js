@@ -12,10 +12,17 @@
 // file you open or save stays linked to the file on disk (IndexedDB keeps the
 // link across reloads) and Save writes straight back to it; elsewhere Open is a
 // file picker and Save downloads the file.
+//
+// A bundled example can go onto disk as a project folder (File → Save the example
+// to a folder…): every file is written, and that folder then is the project, its
+// files linked.
+
+import { zip } from './zip.js';
 
 const SESSION = 'arcade-basic.session';
 const TYPES = [{ description: 'BASIC programs', accept: { 'text/plain': ['.bas', '.txt'] } }];
 const canPick = 'showOpenFilePicker' in window && 'showSaveFilePicker' in window;
+const canPickFolder = () => typeof window.showDirectoryPicker === 'function';
 const STARTER = '! A new program\nPRINT "Hello, world!"\nEND\n';
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -25,8 +32,9 @@ const isLibrary = text => /@library/i.test(text.split('\n', 1)[0]);
  * editor: from createEditor. tabs: the tab strip element. project: the Files panel.
  * ask(question): a dialog (main.js). exampleSource(name): an example's text.
  * onShow(doc): a different program is showing, or the one showing changed name or
- * saved state. onProject(name, kind): a folder or a bundled example became the
- * project. notify(text): a short message for the status line.
+ * saved state. onProject(name, kind, showFiles): a folder or a bundled example
+ * became the project (showFiles: whether a bundled example should show the Files
+ * panel). notify(text): a short message for the status line.
  */
 export function createDocuments({ editor, tabs, project: projectPanel, ask, exampleSource, onShow, onProject, notify }) {
   const docs = [];
@@ -245,7 +253,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     keepHandles(entries);
     openProjectFile(entries.find(f => !isLibrary(f.text)) ?? entries[0]);
     editor.focus();
-    onProject?.(project.name, 'folder');
+    onProject?.(project.name, 'folder', true);
     return project.name;
   }
 
@@ -270,7 +278,8 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     editor.focus();
     // The panel takes the place of the library tabs an example used to open: show it
     // the first time (main.js decides, so a hidden panel stays hidden afterwards).
-    if (entries.length > 1) onProject?.(project.name, 'example');
+    // Every project change is announced, even when the program's tab was already open.
+    onProject?.(project.name, 'example', entries.length > 1);
     return doc;
   }
 
@@ -523,9 +532,139 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     await writable.close();
   }
 
+  /** A name a file system accepts, for a project's zip. */
+  const safeName = name => String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^[.\s]+|[.\s]+$/g, '') || 'project';
+  const diskText = file => file.crlf ? file.text.replace(/\n/g, '\r\n') : file.text;
+
+  /** The example's files, with the text in their open tabs. */
+  function exampleContents() {
+    return project.files.map(file => {
+      const doc = docs.find(d => d.id === file.id);
+      const text = doc ? (doc === active ? editor.state : doc.state).doc.toString() : file.text;
+      return { id: file.id, name: file.name, text, crlf: !!file.crlf };
+    });
+  }
+
+  /** Write `files` into `folder` — after asking, if it already has any — and return
+   *  the folder's top-level .bas files: the written ones, and any it already had, as
+   *  Open a folder would list them (so the project and the folder agree). */
+  async function writeFolder(folder, files) {
+    const existing = [];
+    for (const file of files) {
+      try { await folder.getFileHandle(file.name); existing.push(file.name); }
+      catch (e) { if (e.name !== 'NotFoundError') throw e; }
+    }
+    if (existing.length) {
+      const choice = await ask({
+        title: `Replace ${existing.length === 1 ? existing[0] : `${existing.length} files`}?`,
+        message: `${existing.join(', ')} ${existing.length === 1 ? 'is' : 'are'} already in ${folder.name}.`,
+        buttons: [{ label: 'Cancel' }, { label: 'Replace', value: 'replace', kind: 'primary' }],
+      });
+      if (choice !== 'replace') return null;
+    }
+    const entries = [];
+    for (const file of files) {
+      const handle = await folder.getFileHandle(file.name, { create: true });
+      await write(handle, diskText(file));
+      entries.push({ id: file.id, name: handle.name, kind: 'file', text: file.text, crlf: file.crlf, handle });
+    }
+    const seen = new Set(entries.map(f => f.name));
+    if (typeof folder.values === 'function') {
+      try {
+        for await (const handle of folder.values()) {
+          if (handle.kind !== 'file' || !/\.bas$/i.test(handle.name) || seen.has(handle.name)) continue;
+          try {
+            const raw = await (await handle.getFile()).text();
+            if (raw.includes('\0')) continue;
+            // A file already open keeps its tab, as when opening a folder.
+            let id = newId(), name = handle.name;
+            for (const doc of docs) {
+              if (doc.kind !== 'file' || !doc.handle || typeof doc.handle.isSameEntry !== 'function') continue;
+              if (await doc.handle.isSameEntry(handle).catch(() => false)) { id = doc.id; name = doc.name; break; }
+            }
+            entries.push({ id, name, kind: 'file',
+                           text: raw.replace(/\r\n?/g, '\n'), crlf: raw.includes('\r\n'), handle });
+            seen.add(handle.name);
+          } catch { /* (a file it can't read isn't part of the project) */ }
+        }
+      } catch { /* (a folder it can't list keeps the files just written) */ }
+    }
+    return entries;
+  }
+
+  /** Save the example — its program and its libraries, with the changes in their open
+   *  tabs — as a project folder on the computer, and make that folder the project, its
+   *  files linked so Save writes to them. Without the File System Access API (Firefox,
+   *  Safari) it downloads as a zip to unzip, then open with File → Open a folder… */
+  async function saveExample() {
+    if (project?.kind !== 'example') {
+      notify(active?.kind === 'example'
+        ? 'Open the example from the Examples menu to save all its files'
+        : project ? 'This project is already a folder on your computer' : 'Open an example from the menu first');
+      return false;
+    }
+    const files = exampleContents();
+
+    if (!canPickFolder()) {
+      // No folder picker: a zip of a folder to make, which Open a folder opens.
+      try {
+        const zipFolder = safeName(project.name);
+        const name = zipFolder + '.zip';
+        // The zip holds a folder, so unzipping it makes the folder to open.
+        download(await zip(files.map(file => ({ name: `${zipFolder}/${safeName(file.name)}`, data: diskText(file) }))), name);
+        notify(`Downloaded ${name} — unzip it, then File → Open a folder…`);
+        return true;
+      } catch (e) {
+        notify(`Couldn't save the example: ${e.message}`);
+        return false;
+      }
+    }
+
+    let folder;
+    try {
+      folder = await window.showDirectoryPicker({ mode: 'readwrite', id: 'arcade-basic-example' });
+    } catch (e) {
+      if (e.name !== 'AbortError') notify(`Couldn't save the example: ${e.message}`);
+      return false;
+    }
+    let entries;
+    try {
+      entries = await writeFolder(folder, files);
+    } catch (e) {
+      notify(`Couldn't save the example: ${e.message}`);
+      return false;
+    }
+    if (!entries) return false;   // (Cancel at the replace question)
+
+    // The folder is the project now: its files stay linked, so Save writes to them.
+    project = { name: folder.name, kind: 'folder', files: entries };
+    for (const file of entries) {
+      const doc = docs.find(d => d.id === file.id);
+      if (!doc) continue;
+      doc.kind = 'file';
+      doc.name = file.name;
+      doc.handle = file.handle;
+      doc.saved = file.text;
+      doc.dirty = (doc === active ? editor.state : doc.state).doc.toString() !== file.text;   // typed while saving?
+    }
+    await keepHandles(entries);
+    render();
+    persist();
+    onProject?.(project.name, 'folder', true);
+    // A tab that belongs to the saved project stays active (and its address clears,
+    // since it's a folder file now); a tab opened outside it gives way to the program,
+    // so the next reload keeps this folder as the project.
+    const program = entries.find(f => !isLibrary(f.text)) ?? entries[0];
+    if (active && entries.some(entry => entry.id === active.id)) onShow?.(active);
+    else openProjectFile(program);
+    const extra = entries.length - files.length;
+    notify(`Saved ${files.length} file${files.length === 1 ? '' : 's'} to ${folder.name}${extra ? `, and ${extra} already there` : ''}`);
+    return true;
+  }
+
   function download(data, name) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([data], { type: 'text/plain' }));
+    a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: 'text/plain' }));
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
@@ -620,8 +759,15 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       open.onupgradeneeded = () => open.result.createObjectStore('handles');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
-        const tx = open.result.transaction('handles', mode);
-        const req = request(tx.objectStore('handles'));
+        let tx, req;
+        try {
+          tx = open.result.transaction('handles', mode);
+          req = request(tx.objectStore('handles'));
+        } catch (e) {
+          open.result.close();
+          reject(e);   // (e.g. a handle this browser can't store: no link to keep)
+          return;
+        }
         tx.oncomplete = () => {
           open.result.close();
           resolve(Array.isArray(req) ? req.map(r => r.result) : req.result);
@@ -636,7 +782,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   function keepHandles(files) {
     if (!canPick) return;
     const withHandle = files.filter(f => f.handle);
-    if (withHandle.length) handles('readwrite', s => withHandle.map(f => s.put(f.handle, f.id))).catch(() => {});
+    if (withHandle.length) return handles('readwrite', s => withHandle.map(f => s.put(f.handle, f.id))).catch(() => {});
   }
   function forgetHandle(id) {
     if (canPick) handles('readwrite', s => s.delete(id)).catch(() => {});
@@ -668,8 +814,9 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     get all() { return docs; },
     get project() { return project; },
     get canPick() { return canPick; },
+    get canPickFolder() { return canPickFolder(); },
     describe, update, refresh, restore, persist, show,
-    newProgram, openExample, openShared, openFiles, openFolder, openFile, openDropped, save, close: closeDoc,
+    newProgram, openExample, openShared, openFiles, openFolder, openFile, openDropped, save, saveExample, close: closeDoc,
     openProject, openExampleProject, openProjectFile, projectFile, projectSources, docForName, source,
     setRunning(doc) { running = doc; render(); },
   };
