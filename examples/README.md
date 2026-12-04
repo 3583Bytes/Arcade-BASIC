@@ -9,6 +9,12 @@ dotnet run --project src/ArcadeBasic.Cli -- run examples/<file>.bas
 ./publish/cli/arcade-basic run examples/<file>.bas
 ```
 
+`maze3d`'s nine palettes and textures are in `resources/maze3d.pic`, a text picture
+resource that `maze3d-textures.bas` includes with
+`DATA FILE "resources/maze3d.pic"`. The CLI looks for it next to the file that names
+it, so run the game from any folder; the browser IDE lists it under **▤ Files** and
+opens it in the pixel editor when you click it.
+
 | File             | Demonstrates                                    |
 |------------------|-------------------------------------------------|
 | `hello.bas`      | PRINT, IF/THEN/ELSE, FOR, ^                     |
@@ -35,8 +41,13 @@ dotnet run --project src/ArcadeBasic.Cli -- run examples/<file>.bas
 | `snake.bas`      | Snake — real-time `INKEY$` + `SLEEP` + §13 graphics; growing body array, food via `RND`, anti-reverse steering, play-again, high score via `WRITE #`/`READ #` (RECTYPE INTERNAL) |
 | `breakout.bas`   | Breakout — real-time `KEYDOWN` (held keys) + `INKEY$` + `SLEEP` + §13 graphics; ball physics (wall/brick/paddle reflection, angle steered by paddle hit point), lives, play-again, high score via `WRITE #`/`READ #` (RECTYPE INTERNAL) |
 | `tetris.bas`     | Tetris — real-time `INKEY$` + `SLEEP` + §13 graphics; piece table from `READ`/`DATA`, live 90° rotation via the `(r,c)->(c,-r)` transform, full-row clearing, levels, play-again, high score via `WRITE #`/`READ #` (RECTYPE INTERNAL) |
-| `maze3d.bas`     | a program in three files: `LIBRARY "maze3d-level.bas", "maze3d-textures.bas"` brings in two modules — the map and the objects, and the textures and their colours — which set themselves up before the game runs (their `DATA` their own) and share variables through `PUBLIC` / `DECLARE PUBLIC`. A first-person 3D maze, Wolfenstein-style — a ray cast per screen column (DDA grid stepping); each wall slice is a column of a 16 × 16 texture stretched over it with `MAT GRAPH CELLS`, and the floor and ceiling are textured a dot at a time (floor casting) and drawn as two cell arrays; a key and gems are sprites (scaled pixel art with see-through `-1` cells, hidden behind nearer walls, drawn farthest first); colours from `SET COLOR MIX` (darker copies for side and distance shading); find the key to unlock the door, gems add time; a fog-of-war minimap; `KEYDOWN` walking/turning + `INKEY$` + `SLEEP`, `OPTION ARITHMETIC NATIVE`, a time limit, play-again |
+| `maze3d.bas`     | a program in three files: `LIBRARY "maze3d-level.bas", "maze3d-textures.bas"` brings in two modules — the map and the objects, and the textures and their colours — which set themselves up before the game runs (their `DATA` their own; the textures' pictures and colours are a resource, `resources/maze3d.pic`, included with `DATA FILE`) and share variables through `PUBLIC` / `DECLARE PUBLIC`. A first-person 3D maze, Wolfenstein-style — a ray cast per screen column (DDA grid stepping); each wall slice is a column of a 16 × 16 texture stretched over it with `MAT GRAPH CELLS`, and the floor and ceiling are textured a dot at a time (floor casting) and drawn as two cell arrays; a key and gems are sprites (scaled pixel art with see-through `-1` cells, hidden behind nearer walls, drawn farthest first); colours from `SET COLOR MIX` (darker copies for side and distance shading); find the key to unlock the door, gems add time; a fog-of-war minimap; `KEYDOWN` walking/turning + `INKEY$` + `SLEEP`, `OPTION ARITHMETIC NATIVE`, a time limit, play-again |
 | `music.bas`      | Audio — `SOUND`, `BEEP`, `PLAY` (Music Macro Language); a Microsoft-BASIC/GW-BASIC dialect extension. Render to a WAV with `--wav out.wav` |
+
+`resources/maze3d.pic` is not an example program: it is a text picture resource — `DATA`
+rows of digits, the nine 16 × 16 pictures and their palettes, named by `!` comments — that
+`DATA FILE` includes. Its data is compiled into the program, so an exported or native
+build needs no file at run time.
 
 To produce a self-contained native binary for any example:
 

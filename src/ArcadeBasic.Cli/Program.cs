@@ -374,7 +374,12 @@ static int RunProgram(ReadOnlySpan<string> args)
     foreach (var path in files.Skip(1))
     {
         var file = new SourceFile(path, File.ReadAllText(path));
-        allStatements.AddRange(new BasicParser(new BasicLexer(file, diags).Lex(), file, diags).ParseProgram().Statements);
+        var parser = new BasicParser(new BasicLexer(file, diags).Lex(), file, diags, name =>
+        {
+            var dataFile = Path.IsPathRooted(name) ? name : Path.Combine(Path.GetDirectoryName(file.Path) ?? "", name);
+            return File.Exists(dataFile) ? new SourceFile(dataFile, File.ReadAllText(dataFile)) : null;
+        });
+        allStatements.AddRange(parser.ParseProgram().Statements);
     }
     allStatements.AddRange(mainProgram.Statements);
 

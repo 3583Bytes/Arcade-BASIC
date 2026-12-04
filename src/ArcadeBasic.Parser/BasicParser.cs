@@ -25,17 +25,26 @@ public sealed partial class BasicParser
     public const string ErrExpectedStatement = "FB0203";
     public const string ErrUnsupportedSyntax = "FB0204";
     public const string ErrBadAssignmentTarget = "FB0205";
+    public const string ErrDataFileNotFound = "FB0212";
+    public const string ErrNotDataFile = "FB0213";
 
     private readonly IReadOnlyList<Token> _tokens;
     private readonly SourceFile _file;
     private readonly DiagnosticBag _diags;
+    private readonly Func<string, SourceFile?>? _openData;
+    private readonly bool _dataFile;
     private int _pos;
 
-    public BasicParser(IReadOnlyList<Token> tokens, SourceFile file, DiagnosticBag diagnostics)
+    /// <summary>Parse a file's tokens. <paramref name="openData"/>, when given, finds the
+    /// file a <c>DATA FILE "name"</c> names (relative to this file, as the host decides).</summary>
+    public BasicParser(IReadOnlyList<Token> tokens, SourceFile file, DiagnosticBag diagnostics,
+        Func<string, SourceFile?>? openData = null, bool dataFile = false)
     {
         _tokens = tokens;
         _file = file;
         _diags = diagnostics;
+        _openData = openData;
+        _dataFile = dataFile;
     }
 
     public Program ParseProgram()
@@ -451,6 +460,42 @@ public sealed partial class BasicParser
     private DataStmt? ParseData()
     {
         var start = Advance(); // DATA
+
+        // DATA FILE "name": the file's DATA items, included here at compile time.
+        if (Check(TokenKind.KwFile))
+        {
+            if (_dataFile)
+            {
+                var file = Advance();                 // (consume it, so the rest of the line is clean)
+                if (Check(TokenKind.StringLiteral)) Advance();
+                _diags.Error(ErrNotDataFile, SpanFrom(start, file.Span),
+                    "a data file holds DATA lines and comments only: it can't include another data file");
+                return null;
+            }
+            var fileToken = Advance();
+            if (!Check(TokenKind.StringLiteral))
+            {
+                ErrorAt(Peek(), ErrExpectedToken, "expected a file name in quotes after DATA FILE");
+                return null;
+            }
+            var nameToken = Advance();
+            var name = UnescapeString(nameToken.Text);
+            var span = SpanFrom(start, nameToken.Span);
+            if (_openData is null)
+            {
+                _diags.Error(ErrDataFileNotFound, span,
+                    $"DATA FILE can't be used here: there is no file to read \"{name}\" from");
+                return null;
+            }
+            var source = _openData(name);
+            if (source is null)
+            {
+                _diags.Error(ErrDataFileNotFound, span, $"can't find the data file \"{name}\"");
+                return null;
+            }
+            return new DataStmt(span, ReadDataFile(source));
+        }
+
         var items = new List<DataItem>();
 
         do
@@ -493,6 +538,31 @@ public sealed partial class BasicParser
         while (Match(TokenKind.Comma));
 
         return new DataStmt(SpanFrom(start, Previous().Span), items);
+    }
+
+    /// <summary>A data file's items: its DATA statements, in order, and its comments. It is
+    /// included as data, so anything else is a mistake; it can't include another one.</summary>
+    private List<DataItem> ReadDataFile(SourceFile file)
+    {
+        var items = new List<DataItem>();
+        if (string.IsNullOrWhiteSpace(file.Text)) return items;
+        var nested = new BasicParser(new BasicLexer(file, _diags).Lex(), file, _diags, dataFile: true).ParseProgram();
+        foreach (var statement in nested.Statements)
+        {
+            switch (statement)
+            {
+                case DataStmt data:
+                    items.AddRange(data.Items);
+                    break;
+                case RemStmt:
+                    break;                       // (a data file's comments name its pictures)
+                default:
+                    _diags.Error(ErrNotDataFile, statement.Span,
+                        "a data file holds DATA lines and comments only");
+                    break;
+            }
+        }
+        return items;
     }
 
     private RestoreStmt ParseRestore()

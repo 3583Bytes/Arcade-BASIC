@@ -26,7 +26,8 @@ public static class ProgramLoader
 
     public static Program Load(SourceFile main, Func<string, SourceFile, SourceFile?>? open, DiagnosticBag diagnostics)
     {
-        Program Parse(SourceFile file) => new BasicParser(new BasicLexer(file, diagnostics).Lex(), file, diagnostics).ParseProgram();
+        Program Parse(SourceFile file) => new BasicParser(new BasicLexer(file, diagnostics).Lex(), file, diagnostics,
+            name => open?.Invoke(name, file)).ParseProgram();
 
         var mainProgram = Parse(main);
         var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { main.Path };

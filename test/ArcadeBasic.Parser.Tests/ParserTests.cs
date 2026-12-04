@@ -8,12 +8,13 @@ namespace ArcadeBasic.Parser.Tests;
 
 public class ParserTests
 {
-    private static (Program Program, DiagnosticBag Diagnostics) Parse(string source)
+    private static (Program Program, DiagnosticBag Diagnostics) Parse(string source,
+        Func<string, SourceFile?>? openData = null)
     {
         var file = new SourceFile("test.bas", source);
         var diags = new DiagnosticBag();
         var tokens = new BasicLexer(file, diags).Lex();
-        var prog = new BasicParser(tokens, file, diags).ParseProgram();
+        var prog = new BasicParser(tokens, file, diags, openData).ParseProgram();
         return (prog, diags);
     }
 
@@ -137,6 +138,57 @@ public class ParserTests
     {
         var stmt = SingleStmt<DataStmt>("DATA red, 3 apples, -2, \"x\"");
         stmt.Items.Select(i => (i.IsString, i.Text)).Should().Equal((true, "red"), (true, "3 apples"), (false, "-2"), (true, "x"));
+    }
+
+    [Fact]
+    public void DataFileIncludesItsFilesItemsInOrder()
+    {
+        var resource = new SourceFile("resources/maze3d.pic",
+            "! stone\nDATA \"row one\", 2\n! brick\nDATA 3, \"row two\"\n");
+        var (prog, diags) = Parse("DATA FILE \"resources/maze3d.pic\"\nREAD A$, B, C, D$",
+            name => name == "resources/maze3d.pic" ? resource : null);
+        diags.HasErrors.Should().BeFalse();
+        var data = prog.Statements[0].Should().BeOfType<DataStmt>().Subject;
+        data.Items.Select(i => (i.IsString, i.Text)).Should().Equal(
+            (true, "row one"), (false, "2"), (false, "3"), (true, "row two"));
+    }
+
+    [Fact]
+    public void DataFileMissingIsAnError()
+    {
+        var (_, diags) = Parse("DATA FILE \"resources/missing.pic\"");
+        diags.All.Should().Contain(d => d.Code == BasicParser.ErrDataFileNotFound);
+    }
+
+    [Fact]
+    public void DataFileHoldsOnlyDataAndComments()
+    {
+        var resource = new SourceFile("bad.pic", "! a picture\nPRINT \"not data\"\nDATA 1\n");
+        var (_, diags) = Parse("DATA FILE \"bad.pic\"", name => name == "bad.pic" ? resource : null);
+        diags.All.Should().Contain(d => d.Code == BasicParser.ErrNotDataFile);
+    }
+
+    [Fact]
+    public void DataFileCannotIncludeAnother()
+    {
+        var resource = new SourceFile("nested.pic", "DATA FILE \"more.pic\"\n");
+        var (_, diags) = Parse("DATA FILE \"nested.pic\"", name => name == "nested.pic" ? resource : null);
+        diags.All.Should().Contain(d => d.Code == BasicParser.ErrNotDataFile);
+    }
+
+    [Fact]
+    public void DataFileWithAMalformedLineIsRejected()
+    {
+        var resource = new SourceFile("bad.pic", "GARBAGE\nDATA 1\n");
+        var (_, diags) = Parse("DATA FILE \"bad.pic\"", name => name == "bad.pic" ? resource : null);
+        diags.HasErrors.Should().BeTrue();
+    }
+
+    [Fact]
+    public void DataFileNeedsAQuotedName()
+    {
+        var (_, diags) = Parse("DATA FILE");
+        diags.All.Should().Contain(d => d.Code == BasicParser.ErrExpectedToken);
     }
 
     [Fact]

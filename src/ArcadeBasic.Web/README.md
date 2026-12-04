@@ -43,9 +43,16 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   were. *File → Save the example to a folder…* writes every file of a bundled
   example, changes included, into a folder you choose, and makes that folder the
   project, its files linked — how a bundled example becomes a project of your own.
-  The folder's other `.bas` files come too, just as *Open a folder* would list them.
-  Without a folder picker (Firefox, Safari) the example downloads as a zip containing
-  the project folder; unzip it, then open it with *File → Open a folder…*.
+  The folder's other `.bas` files and its `resources/` and `images/` files come too, just
+  as *Open a folder* would list them. Without a folder picker (Firefox, Safari) the
+  example downloads as a zip containing the project folder, the resource paths and all;
+  unzip it, then open it with *File → Open a folder…*.
+- **Resource files**: a folder's text files under `resources/` and `images/` are part of
+  the project too. **▤ Files** lists them by their relative path
+  (`resources/maze3d.pic`) with a ▦ mark, and clicking one opens it in a tab; a `.pic`
+  of `DATA` rows gets the pixel editor, and Save writes it back to the file. They aren't
+  programs, so the program pick and the Examples menu leave them out; F5 in one runs the
+  program that names it with `DATA FILE`.
 - **Program files**: the files programs write (`OPEN #1: NAME "todo.board", ACCESS
   OUTPUT`) are kept in the browser — the page copies what a running program writes
   into local storage, and puts it back in the program's folder when it starts — so
@@ -63,7 +70,11 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   it; problems in a library show on its `LIBRARY` line; breakpoints, pauses and
   runtime errors work in any of the files, bringing its tab forward (opening it
   from the project if need be); a link to a program carries its own libraries
-  along.
+  along. `DATA FILE "resources/maze3d.pic"` works the same way for a picture
+  resource: its `DATA` items join the program at that point (compiled in, so links
+  and exported programs need no file at run time), the IDE finds it among the
+  project's files or the bundled examples, and a link carries a folder project's
+  resources too.
 - **Finding your way round a long program**: *☰ Outline* lists its sections
   (comments ruled with `====` or `----`), `SUB`s, `FUNCTION`s, the lines `GOSUB`
   calls, and pictures, marking where the cursor is; folding (the ▾ in the margin,
@@ -82,7 +93,9 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   Variables panel (◫ Variables) updates twice a second. Breakpoints are kept with the program.
 - **A pixel editor for pictures in the code**: a block of `DATA` lines that are
   each one quoted string, all the same length, is a picture — a character per
-  pixel, the way maze3d keeps its map, textures and sprites. Each gets an
+  pixel, the way maze3d keeps its map, textures and sprites. It can be in the
+  program, a library, or a project resource file (`resources/maze3d.pic`): open the
+  resource in a tab and the same editor edits it in place. Each picture gets an
   *Edit picture* label; the editor draws, fills, picks, mirrors, flips, turns and
   shifts, with undo, and previews it at size and tiled (does a texture repeat
   cleanly?). *Apply* writes the strings back as one change. Its colours: when the
@@ -204,7 +217,10 @@ debugger (breakpoints, stepping, the Variables panel, values on hover), the view
 pixel editor (painting maze3d's stone texture, recolouring it, one undo; a new
 picture), the colour swatches and palette, and the tune editor (hearing a tune,
 the piano, the keyboard, rests, tempo, an error, applying) — and reports each step.
-Run `?selftest=page` again in the same browser profile to see the tabs come back.
+Run `?selftest=page` again in the same browser profile to see the tabs come back. The
+IDE self-test also checks a resource: it edits `resources/maze3d.pic` in the picture
+editor, saves maze3d to a fake project folder and finds the resource written under
+`resources/`, and opens it again from the folder.
 
 ## The editor bundle
 
@@ -235,7 +251,7 @@ npm ci && npm run build
 | `wwwroot/sw.js`, `wwwroot/manifest.webmanifest` | installed and offline: the service worker that keeps what the page loads, and the web app manifest |
 | `wwwroot/runner.js` | stepping a program from animation frames, waiting out `SLEEP` and sound (shared with the player) |
 | `wwwroot/editor.js` | the CodeMirror editor: BASIC colouring, problems, runtime-error line, completion, go to definition, breakpoints, the paused line, values on hover |
-| `wwwroot/documents.js` | the tabs and the folder project: examples, files (open, save, drop), changes, what's kept in the browser |
+| `wwwroot/documents.js` | the tabs and the folder project: examples, files and resource files (open, save, drop), changes, what's kept in the browser |
 | `wwwroot/audio.js` | sound: tones on a timeline, played as Web Audio square waves |
 | `wwwroot/pictures.js` | pictures in `DATA`: finding them, their labels, their colours, the pixel editor |
 | `wwwroot/colours.js` | colour swatches in the code, and the palette dialog |

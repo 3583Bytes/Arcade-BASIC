@@ -305,6 +305,13 @@ const textOf = doc => (doc === documents.active ? editor.state : doc.state).doc.
 const libraryNames = text => [...text.matchAll(/^\s*(?:\d+\s+)?LIBRARY\s+(.+)$/gim)]
   .flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(q => q[1]));
 
+/** The picture/data files a program's DATA FILE statements name (also inline after
+ *  THEN or :, which the lexer-side helper finds; before .NET loads, line starts are
+ *  enough for the restored tab's address). */
+const dataFileNames = text => P && typeof P.DataFileNames === 'function'
+  ? [...P.DataFileNames(text)]
+  : [...text.matchAll(/^\s*(?:\d+\s+)?DATA\s+FILE\s+"([^"]+)"/gim)].map(m => m[1]);
+
 /** Whether a source file is a library (@library on its first line), not a program. */
 const isLibraryText = text => /@library/i.test(text.split('\n', 1)[0]);
 
@@ -337,7 +344,10 @@ function programSource(doc) {
   };
   while (!seen.has(current.name.toLowerCase())) {
     seen.add(current.name.toLowerCase());
-    const names = text => libraryNames(text).some(n => n.toLowerCase() === current.name.toLowerCase());
+    // A resource belongs to the file that names it with DATA FILE, as a library does
+    // with LIBRARY: F5 on its tab runs the program at the top of that chain.
+    const names = text => [...libraryNames(text), ...dataFileNames(text)]
+      .some(n => n.toLowerCase() === current.name.toLowerCase());
     const owners = (documents.project?.files ?? []).filter(f =>
       !seen.has(f.name.toLowerCase()) && names(projectText(f)));
     const projectOwner = owners.find(f => !isLibraryText(projectText(f))) ?? owners[0];
@@ -1007,8 +1017,13 @@ async function shareLink(play) {
   // A program with libraries (open, in the project, not bundled) goes with them: {"main": [name, text], "libraries": [[name, text] …]}.
   // A play link always says the program's name (it's the page's title).
   const program = programSource(documents.active), text = program.text;
-  const libraries = libraryNames(text).map(n => documents.source(n))
-    .filter(s => s && s.kind !== 'example').map(s => [s.name, s.text]);
+  const librarySources = libraryNames(text).map(n => documents.source(n)).filter(Boolean);
+  // A DATA FILE resource of a folder project goes with the link; a bundled example's
+  // is in the page already (ExampleSource finds it).
+  const resourceNames = [...new Set([text, ...librarySources.map(s => s.text)].flatMap(dataFileNames))];
+  const resources = resourceNames.map(n => documents.source(n)).filter(s => s && s.kind !== 'example');
+  const libraries = [...librarySources, ...resources]
+    .filter(s => s.kind !== 'example').map(s => [s.name, s.text]);
   const payload = libraries.length || play ? JSON.stringify({ main: [program.name, text], libraries }) : text;
   const link = `${location.origin}${location.pathname}#${play ? 'play' : 'code'}=${await pack(payload)}`;
   try {
@@ -1144,10 +1159,16 @@ playerSound.addEventListener('change', () => {
  *  another library), as the project in the Files panel. Only the program opens a tab. */
 function openExampleProgram(name) {
   const files = [name];
+  const known = value => files.some(n => n.toLowerCase() === value.toLowerCase());
   for (let i = 0; i < files.length; i++) {
-    for (const library of libraryNames(P.ExampleSource(files[i]))) {
+    const source = P.ExampleSource(files[i]);
+    for (const library of libraryNames(source)) {
       const example = P.Examples().find(n => n.toLowerCase() === library.toLowerCase());
-      if (example && !files.some(n => n.toLowerCase() === example.toLowerCase())) files.push(example);
+      if (example && !known(example)) files.push(example);
+    }
+    // Its DATA FILE pictures and data: also files of the example's project.
+    for (const resource of dataFileNames(source)) {
+      if (!known(resource) && P.HasExample(resource)) files.push(resource);
     }
   }
   return documents.openExampleProject(name, files);

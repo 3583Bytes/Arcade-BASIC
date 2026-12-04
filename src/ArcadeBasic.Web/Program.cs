@@ -25,18 +25,60 @@ internal static partial class Playground
     [return: JSMarshalAs<JSType.Array<JSType.String>>]
     internal static string[] Examples() =>
         [.. typeof(Playground).Assembly.GetManifestResourceNames()
-            .Where(n => n.StartsWith(ExamplePrefix, StringComparison.Ordinal))
+            .Where(n => n.StartsWith(ExamplePrefix, StringComparison.Ordinal) &&
+                        n.EndsWith(".bas", StringComparison.OrdinalIgnoreCase) &&
+                        !n.StartsWith(ExamplePrefix + "resources.", StringComparison.OrdinalIgnoreCase) &&
+                        !n.StartsWith(ExamplePrefix + "images.", StringComparison.OrdinalIgnoreCase))
             .Select(n => n[ExamplePrefix.Length..])
             .Order(StringComparer.Ordinal)];
 
     [JSExport]
     internal static string ExampleSource(string name)
     {
-        using var stream = typeof(Playground).Assembly.GetManifestResourceStream(ExamplePrefix + name);
+        using var stream = OpenExample(name);
         if (stream is null) return "";
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
+
+    /// <summary>Whether a bundled example file exists (an empty resource exists too;
+    /// its source is the empty string, the same as a missing one's).</summary>
+    [JSExport]
+    internal static bool HasExample(string name)
+    {
+        using var stream = OpenExample(name);
+        return stream is not null;
+    }
+
+    /// <summary>The DATA FILE names a source names, anywhere a statement can start
+    /// (inline after THEN or :, or at a line's start). The lexer skips comments and
+    /// keeps strings intact, so a name in either isn't mistaken for one.</summary>
+    [JSExport]
+    [return: JSMarshalAs<JSType.Array<JSType.String>>]
+    internal static string[] DataFileNames(string source)
+    {
+        var file = new SourceFile("data-files", source);
+        var tokens = new BasicLexer(file, new DiagnosticBag()).Lex();
+        var names = new List<string>();
+        for (var i = 0; i + 2 < tokens.Count; i++)
+        {
+            if (tokens[i].Kind == TokenKind.KwData && tokens[i + 1].Kind == TokenKind.KwFile &&
+                tokens[i + 2].Kind == TokenKind.StringLiteral)
+                names.Add(Unquote(tokens[i + 2].Text));
+        }
+        return [.. names];
+    }
+
+    private static string Unquote(string raw) =>
+        raw.Length >= 2 && raw[0] == '"' && raw[^1] == '"'
+            ? raw[1..^1].Replace("\"\"", "\"", StringComparison.Ordinal)
+            : raw;
+
+    /// <summary>A bundled example file: a program or library by its name, or a resource
+    /// by its project path (resources/maze3d.pic → Examples.resources.maze3d.pic).</summary>
+    private static Stream? OpenExample(string name) =>
+        typeof(Playground).Assembly.GetManifestResourceStream(ExamplePrefix + name)
+        ?? typeof(Playground).Assembly.GetManifestResourceStream(ExamplePrefix + name.Replace('/', '.'));
 
     /// <summary>The program in <paramref name="source"/> (the file <paramref name="name"/>) with
     /// the libraries its LIBRARY statements name: the other open programs
@@ -46,7 +88,7 @@ internal static partial class Playground
         {
             var i = Array.FindIndex(names, n => string.Equals(n, library, StringComparison.OrdinalIgnoreCase));
             var text = i >= 0 ? texts[i] : ExampleSource(library);
-            return string.IsNullOrEmpty(text) && i < 0 ? null : new SourceFile(library, text);
+            return i < 0 && !HasExample(library) ? null : new SourceFile(library, text);
         }, diags);
 
     /// <summary>Compile the program (with its libraries; see <see cref="LoadProgram"/>) and get

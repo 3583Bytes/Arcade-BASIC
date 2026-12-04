@@ -120,7 +120,7 @@ public class Maze3dTests
     {
         // The game and its libraries (LIBRARY), each edit made in whichever file has it.
         // (A Windows checkout gives the examples CRLF line endings; the edits are LF.)
-        var files = new[] { "maze3d.bas", "maze3d-level.bas", "maze3d-textures.bas" }
+        var files = new[] { "maze3d.bas", "maze3d-level.bas", "maze3d-textures.bas", "resources/maze3d.pic" }
             .ToDictionary(n => n, n => File.ReadAllText(Path.Combine(ExamplesDir(), n)).ReplaceLineEndings("\n"));
         foreach (var (old, @new) in edits)
         {

@@ -32,7 +32,7 @@ it prints.
 [TAB](#tab) · [`,` and `;` in PRINT lists](#comma-and-semicolon-in-print-lists)
 
 **Input & data:** [INPUT](#input) · [LINE INPUT](#line-input) ·
-[READ](#read) · [DATA](#data) · [RESTORE](#restore)
+[READ](#read) · [DATA](#data) · [DATA FILE](#data-file)† · [RESTORE](#restore)
 
 **Selection:** [IF / THEN / ELSEIF / ELSE / END IF](#if--then--elseif--else--end-if) ·
 [SELECT CASE](#select-case)
@@ -598,6 +598,25 @@ READ NAME1$, NAME2$, X, Y, Z
 PRINT NAME2$; Z            ! beta 3
 ```
 [▶ Try it](https://3583bytes.github.io/Arcade-BASIC/#code=c3EMcVRQSswpyEhU0lFQSkotSVRSgABFheKSosy89GIuF5AiQx0FIx0FYwVUoKiQV5qblFpUzBXk6uii4Ofo62qoogOmjVR0FCJ0FCJ1FKK4AoI8_UKgotYKUagmgCxVMOYCAA)
+
+### `DATA FILE`
+
+`DATA FILE "file"` includes another file's `DATA` lines at that point in the program
+unit's data pool, exactly as if they were typed there. It's for pictures and tables
+kept in a resource file — a `.pic` of quoted rows, say, with a `!` comment naming each
+picture so the pixel editor links its colours. The file holds `DATA` lines and comments
+only, and can't itself use `DATA FILE`. The name is found like a [`LIBRARY`](#library)'s:
+next to the file that names it on the command line, and among the project's files or
+the bundled examples in the IDE. Everything is compiled in, so a run, a link or an
+exported program needs no resource file at run time. A missing file is `FB0212`;
+a non-`DATA` statement in it is `FB0213` (a malformed line is reported as the syntax
+error it is).
+
+<!-- fragment -->
+```basic
+DATA FILE "resources/maze3d.pic"
+READ PICTURE$
+```
 
 ### `RESTORE`
 

@@ -20,13 +20,22 @@
 import { zip } from './zip.js';
 
 const SESSION = 'arcade-basic.session';
-const TYPES = [{ description: 'BASIC programs', accept: { 'text/plain': ['.bas', '.txt'] } }];
+const TYPES = [
+  { description: 'BASIC programs', accept: { 'text/plain': ['.bas', '.txt'] } },
+  { description: 'Picture resources', accept: { 'text/plain': ['.pic', '.dat', '.txt'] } },
+];
+const saveTypes = name => /\.[^.]+$/.test(name) && !/\.(bas|txt)$/i.test(name)
+  ? [TYPES[1]] : TYPES;
 const canPick = 'showOpenFilePicker' in window && 'showSaveFilePicker' in window;
 const canPickFolder = () => typeof window.showDirectoryPicker === 'function';
 const STARTER = '! A new program\nPRINT "Hello, world!"\nEND\n';
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const isLibrary = text => /@library/i.test(text.split('\n', 1)[0]);
+const isProgram = name => /\.bas$/i.test(String(name));
+/** A project's data file, under resources/ or images/: text only (a picture is DATA). */
+const isResourcePath = name => /^(?:resources|images)\//i.test(String(name));
+const isResourceDir = name => /^(?:resources|images)$/i.test(String(name));
 
 /**
  * editor: from createEditor. tabs: the tab strip element. project: the Files panel.
@@ -164,9 +173,9 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     return project?.files.find(f => f.name.toLowerCase() === String(name).toLowerCase()) ?? null;
   }
 
-  /** The project's files as LIBRARY sources, with an open project tab's current text.
-   *  A tab opened outside the project with the same name is a different source and is
-   *  not substituted here. */
+  /** The project's files as sources a program can name (LIBRARY or DATA FILE), with an
+   *  open project tab's current text. A tab opened outside the project with the same
+   *  name is a different source and is not substituted here. */
   function projectSources(exceptName = null) {
     const skip = exceptName == null ? null : String(exceptName).toLowerCase();
     return (project?.files ?? [])
@@ -214,12 +223,17 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   /** Make a folder's files the project, and open its program; returns the project's name. */
   async function openProject(name, files) {
     const entries = [];
-    for (const file of [...(files ?? [])].filter(f => /\.bas$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const file of [...(files ?? [])].filter(f => isProgram(f.name) || isResourcePath(f.name))
+                                     .sort((a, b) => a.name.localeCompare(b.name))) {
       const raw = String(file.text ?? '');
-      if (raw.includes('\0')) { notify(`${file.name} isn't a text file`); continue; }
+      if (raw.includes('\0')) {
+        if (!isResourcePath(file.name)) notify(`${file.name} isn't a text file`);
+        continue;
+      }
       entries.push({
-        id: newId(), name: file.name, kind: 'file', text: raw.replace(/\r\n?/g, '\n'),
-        crlf: file.crlf ?? raw.includes('\r\n'), handle: file.handle ?? null,
+        id: newId(), name: file.name, kind: isResourcePath(file.name) ? 'resource' : 'file',
+        text: raw.replace(/\r\n?/g, '\n'), crlf: file.crlf ?? raw.includes('\r\n'),
+        handle: file.handle ?? null,
       });
     }
     if (!entries.length) { notify('No .bas files in that folder'); return null; }
@@ -230,7 +244,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     for (const entry of entries) {
       if (entry.handle) {
         for (const doc of docs) {
-          if (doc.kind !== 'file' || !doc.handle) continue;
+          if ((doc.kind !== 'file' && doc.kind !== 'resource') || !doc.handle) continue;
           if (await doc.handle.isSameEntry(entry.handle).catch(() => false)) {
             entry.id = doc.id;
             entry.name = doc.name;
@@ -242,7 +256,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       // No handles (Firefox, Safari): the same folder opened again is known by its
       // name, and its open files by theirs.
       if (previous?.name !== (name || 'Project')) continue;
-      const doc = docs.find(d => d.kind === 'file' && !d.handle && d.name === entry.name &&
+      const doc = docs.find(d => (d.kind === 'file' || d.kind === 'resource') && !d.handle && d.name === entry.name &&
                                  previous.files.some(f => f.id === d.id));
       if (doc) { entry.id = doc.id; entry.name = doc.name; }
     }
@@ -251,7 +265,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     render();
     persist();
     keepHandles(entries);
-    openProjectFile(entries.find(f => !isLibrary(f.text)) ?? entries[0]);
+    openProjectFile(entries.find(f => !isResourcePath(f.name) && !isLibrary(f.text)) ?? entries[0]);
     editor.focus();
     onProject?.(project.name, 'folder', true);
     return project.name;
@@ -301,15 +315,18 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       row.type = 'button';
       row.className = 'file' + (doc === active ? ' active' : '') + (doc?.dirty ? ' dirty' : '');
       row.dataset.name = file.name;
+      const resource = isResourcePath(file.name);
       row.title = doc ? `${describe(doc)}${doc === running ? ' — running' : ''}` :
-        file.kind === 'example' ? `${file.name} — a bundled example file; click to open it in a tab` : `${file.name} — click to open it in a tab`;
+        resource ? `${file.name} — a resource file (pictures are DATA; click to edit it in a tab)` :
+        file.kind === 'example' ? `${file.name} — a bundled example file; click to open it in a tab` :
+        `${file.name} — click to open it in a tab`;
       if (doc === active) row.setAttribute('aria-current', 'true');
       const state = [doc?.dirty && 'unsaved changes', doc === running && 'running'].filter(Boolean).join(', ');
       if (state) row.setAttribute('aria-description', state);
       const glyph = document.createElement('span');
       glyph.className = 'glyph';
       glyph.setAttribute('aria-hidden', 'true');
-      glyph.textContent = '▤';
+      glyph.textContent = resource ? '▦' : '▤';
       const name = document.createElement('span');
       name.className = 'name';
       name.textContent = file.name;
@@ -358,9 +375,24 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     return add(make({ name: docs.some(d => d.name === name) ? uniqueName(name) : name, kind: 'shared', text }), showIt);
   }
 
-  /** Read a folder's files, ready for openProject. */
+  /** Read a folder's files, ready for openProject (a name or text already known is kept). */
   async function readFiles(files) {
-    return Promise.all(files.map(async ({ file, handle }) => ({ name: file.name, text: await file.text(), handle })));
+    return Promise.all(files.map(async ({ file, handle, name, text }) =>
+      ({ name: name ?? file.name, text: text ?? await file.text(), handle })));
+  }
+
+  /** A resource folder's text files (resources/ or images/), as project files. */
+  async function collectResources(dir, prefix, files) {
+    for await (const handle of dir.values()) {
+      if (handle.kind === 'directory') {
+        await collectResources(handle, `${prefix}${handle.name}/`, files);
+        continue;
+      }
+      if (handle.kind !== 'file') continue;
+      const raw = await (await handle.getFile()).text();
+      if (raw.includes('\0')) continue;              // (a binary file isn't a picture resource)
+      files.push({ name: `${prefix}${handle.name}`, text: raw, handle });
+    }
   }
 
   /** The folder as a project: its files in the Files panel, its program in a tab. In
@@ -375,12 +407,19 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
         input.webkitdirectory = true;
         input.addEventListener('change', async () => {
           try {
-            // The folder's own files: subfolders aren't part of a flat project.
-            const topLevel = f => !f.webkitRelativePath || f.webkitRelativePath.split('/').length === 2;
-            const chosen = [...input.files].filter(f => /\.bas$/i.test(f.name) && topLevel(f));
-            if (!chosen.length) { notify('No .bas files in that folder'); resolve(null); return; }
-            const name = chosen[0].webkitRelativePath?.split('/')[0] || 'Project';
-            resolve(await openProject(name, await readFiles(chosen.map(file => ({ file, handle: null })))));
+            // The folder's own .bas files, and text resources under resources/ or images/.
+            const relative = f => {
+              const path = (f.webkitRelativePath ?? '').replace(/\\/g, '/');
+              return path ? path.split('/').slice(1).join('/') : f.name;
+            };
+            const chosen = [...input.files].map(file => ({ file, name: relative(file) }))
+              .filter(({ name }) => (isProgram(name) && !name.includes('/')) || isResourcePath(name));
+            if (!chosen.some(({ name }) => isProgram(name) && !name.includes('/'))) {
+              notify('No .bas files in that folder'); resolve(null); return;
+            }
+            const root = chosen.find(({ name }) => isProgram(name) && !name.includes('/'))
+              .file.webkitRelativePath?.split('/')[0] || 'Project';
+            resolve(await openProject(root, await readFiles(chosen.map(({ file, name }) => ({ file, name, handle: null })))));
           } catch (e) {
             notify(`Couldn't open the folder: ${e.message}`);
             resolve(null);
@@ -396,11 +435,15 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       return null;
     }
     try {
-      const handles = [];
-      for await (const handle of folder.values())
-        if (handle.kind === 'file' && /\.bas$/i.test(handle.name)) handles.push(handle);
+      const handles = [], resourceDirs = [];
+      for await (const handle of folder.values()) {
+        if (handle.kind === 'file' && isProgram(handle.name)) handles.push(handle);
+        else if (handle.kind === 'directory' && isResourceDir(handle.name)) resourceDirs.push(handle);
+      }
       if (!handles.length) { notify(`No .bas files in ${folder.name}`); return null; }
-      const files = await readFiles(await Promise.all(handles.map(async handle => ({ file: await handle.getFile(), handle }))));
+      const files = await readFiles(await Promise.all(handles.map(async handle =>
+        ({ file: await handle.getFile(), handle, name: handle.name }))));
+      for (const dir of resourceDirs) await collectResources(dir, `${dir.name}/`, files);
       return await openProject(folder.name, files);
     } catch (e) {
       notify(`Couldn't open the folder: ${e.message}`);
@@ -426,7 +469,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     if (!input) {
       input = document.createElement('input');
       input.type = 'file';
-      input.accept = '.bas,.txt,text/plain';
+      input.accept = '.bas,.txt,.pic,.dat,text/plain';
       input.multiple = true;
       input.addEventListener('change', async () => {
         for (const file of input.files) await openFile(file);
@@ -468,19 +511,26 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   /** Save the program: to its file if it has one, else ask where (Save as). */
   async function save(doc = active, saveAs = false) {
     if (!doc) return false;
+    // A folder resource keeps its project path (resources/maze3d.pic), even if the
+    // browser's save dialog offers only its file name: DATA FILE names that path.
+    // Save As makes a copy outside the project instead, under the name picked.
+    const entry = fileOf(doc.id);
+    const keepResourceName = entry?.kind === 'resource' && !saveAs ? entry.name : null;
     const text = (doc === active ? editor.state : doc.state).doc.toString();
     const data = doc.crlf ? text.replace(/\n/g, '\r\n') : text;
     try {
       if (!saveAs && doc.handle) {
         await write(doc.handle, data);
       } else if (canPick) {
-        const handle = await window.showSaveFilePicker({ suggestedName: doc.name, types: TYPES });
+        const handle = await window.showSaveFilePicker({
+          suggestedName: doc.name.split('/').pop(), types: saveTypes(doc.name),
+        });
         await write(handle, data);
         doc.handle = handle;
-        doc.name = handle.name;
+        doc.name = keepResourceName ?? handle.name;
       } else {
         let name = doc.name;
-        if (saveAs || doc.kind !== 'file') {
+        if (!keepResourceName && (saveAs || doc.kind !== 'file')) {
           name = await ask({
             title: 'Save as', message: 'Your browser saves the file in your downloads.', input: doc.name,
             buttons: [{ label: 'Cancel' }, { label: 'Save', value: 'save', kind: 'primary' }],
@@ -488,14 +538,14 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
           if (!name) return false;
           if (!/\.[a-z0-9]+$/i.test(name)) name += '.bas';
         }
-        download(data, name);
-        doc.name = name;
+        download(data, keepResourceName ? keepResourceName.split('/').pop() : name);
+        if (!keepResourceName) doc.name = name;
       }
     } catch (e) {
       if (e.name !== 'AbortError') notify(`Couldn't save: ${e.message}`);
       return false;
     }
-    doc.kind = 'file';
+    doc.kind = keepResourceName ? 'resource' : 'file';
     doc.saved = text;
     doc.dirty = (doc === active ? editor.state : doc.state).doc.toString() !== text;   // typed while saving?
     const file = fileOf(doc.id);
@@ -509,7 +559,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       // project, with its own text and handle, and this tab leaves it.
       doc.id = newId();
     } else if (file) {
-      file.name = doc.name;
+      if (!keepResourceName) file.name = doc.name;
       file.text = text;
       file.crlf = doc.crlf;
       file.handle = doc.handle;
@@ -534,6 +584,8 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
 
   /** A name a file system accepts, for a project's zip. */
   const safeName = name => String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^[.\s]+|[.\s]+$/g, '') || 'project';
+  /** A project file's path in a zip, each part made safe (resources/maze3d.pic stays a folder). */
+  const zipPath = name => String(name).split('/').map(safeName).join('/');
   const diskText = file => file.crlf ? file.text.replace(/\n/g, '\r\n') : file.text;
 
   /** The example's files, with the text in their open tabs. */
@@ -545,15 +597,42 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     });
   }
 
+  /** A project file name's parts (resources/maze3d.pic → resources, maze3d.pic). */
+  const pathParts = name => String(name).split('/').filter(part => part && part !== '.');
+
+  /** The handle for a project file, making its folders when create is set. */
+  async function fileHandleAt(folder, name, create = false) {
+    const parts = pathParts(name);
+    let dir = folder;
+    for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create });
+    return dir.getFileHandle(parts[parts.length - 1], { create });
+  }
+
+  async function existsAt(folder, name) {
+    try { await fileHandleAt(folder, name); return true; }
+    catch (e) { if (e.name !== 'NotFoundError') throw e; return false; }
+  }
+
+  /** A file found in the folder, as a project entry — reusing an open tab's id and name. */
+  async function adoptFile(handle, name, kind) {
+    const raw = await (await handle.getFile()).text();
+    if (raw.includes('\0')) return null;
+    let id = newId(), knownName = name;
+    for (const doc of docs) {
+      if ((doc.kind !== 'file' && doc.kind !== 'resource') || !doc.handle ||
+          typeof doc.handle.isSameEntry !== 'function') continue;
+      if (await doc.handle.isSameEntry(handle).catch(() => false)) { id = doc.id; knownName = doc.name; break; }
+    }
+    return { id, name: knownName, kind, text: raw.replace(/\r\n?/g, '\n'), crlf: raw.includes('\r\n'), handle };
+  }
+
   /** Write `files` into `folder` — after asking, if it already has any — and return
-   *  the folder's top-level .bas files: the written ones, and any it already had, as
-   *  Open a folder would list them (so the project and the folder agree). */
+   *  the folder's files: the written ones, and any it already had (top-level .bas
+   *  files and text files under resources/ or images/), as Open a folder would list
+   *  them (so the project and the folder agree). */
   async function writeFolder(folder, files) {
     const existing = [];
-    for (const file of files) {
-      try { await folder.getFileHandle(file.name); existing.push(file.name); }
-      catch (e) { if (e.name !== 'NotFoundError') throw e; }
-    }
+    for (const file of files) if (await existsAt(folder, file.name)) existing.push(file.name);
     if (existing.length) {
       const choice = await ask({
         title: `Replace ${existing.length === 1 ? existing[0] : `${existing.length} files`}?`,
@@ -564,29 +643,40 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     }
     const entries = [];
     for (const file of files) {
-      const handle = await folder.getFileHandle(file.name, { create: true });
+      const handle = await fileHandleAt(folder, file.name, true);
       await write(handle, diskText(file));
-      entries.push({ id: file.id, name: handle.name, kind: 'file', text: file.text, crlf: file.crlf, handle });
+      entries.push({ id: file.id, name: file.name, kind: isResourcePath(file.name) ? 'resource' : 'file',
+                     text: file.text, crlf: file.crlf, handle });
     }
     const seen = new Set(entries.map(f => f.name));
     if (typeof folder.values === 'function') {
       try {
+        const resourceDirs = [];
         for await (const handle of folder.values()) {
-          if (handle.kind !== 'file' || !/\.bas$/i.test(handle.name) || seen.has(handle.name)) continue;
-          try {
-            const raw = await (await handle.getFile()).text();
-            if (raw.includes('\0')) continue;
-            // A file already open keeps its tab, as when opening a folder.
-            let id = newId(), name = handle.name;
-            for (const doc of docs) {
-              if (doc.kind !== 'file' || !doc.handle || typeof doc.handle.isSameEntry !== 'function') continue;
-              if (await doc.handle.isSameEntry(handle).catch(() => false)) { id = doc.id; name = doc.name; break; }
-            }
-            entries.push({ id, name, kind: 'file',
-                           text: raw.replace(/\r\n?/g, '\n'), crlf: raw.includes('\r\n'), handle });
-            seen.add(handle.name);
-          } catch { /* (a file it can't read isn't part of the project) */ }
+          if (handle.kind === 'file' && isProgram(handle.name) && !seen.has(handle.name)) {
+            try {
+              const entry = await adoptFile(handle, handle.name, 'file');
+              if (entry) { entries.push(entry); seen.add(entry.name); }
+            } catch { /* (a file it can't read isn't part of the project) */ }
+          } else if (handle.kind === 'directory' && isResourceDir(handle.name)) {
+            resourceDirs.push(handle);
+          }
         }
+        const adoptResources = async (dir, prefix) => {
+          for await (const handle of dir.values()) {
+            if (handle.kind === 'directory') {
+              await adoptResources(handle, `${prefix}${handle.name}/`);
+            } else if (handle.kind === 'file') {
+              const name = `${prefix}${handle.name}`;
+              if (seen.has(name)) continue;
+              try {
+                const entry = await adoptFile(handle, name, 'resource');
+                if (entry) { entries.push(entry); seen.add(entry.name); }
+              } catch { /* (a file it can't read isn't part of the project) */ }
+            }
+          }
+        };
+        for (const dir of resourceDirs) await adoptResources(dir, `${dir.name}/`);
       } catch { /* (a folder it can't list keeps the files just written) */ }
     }
     return entries;
@@ -611,7 +701,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
         const zipFolder = safeName(project.name);
         const name = zipFolder + '.zip';
         // The zip holds a folder, so unzipping it makes the folder to open.
-        download(await zip(files.map(file => ({ name: `${zipFolder}/${safeName(file.name)}`, data: diskText(file) }))), name);
+        download(await zip(files.map(file => ({ name: `${zipFolder}/${zipPath(file.name)}`, data: diskText(file) }))), name);
         notify(`Downloaded ${name} — unzip it, then File → Open a folder…`);
         return true;
       } catch (e) {
@@ -641,7 +731,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     for (const file of entries) {
       const doc = docs.find(d => d.id === file.id);
       if (!doc) continue;
-      doc.kind = 'file';
+      doc.kind = file.kind ?? 'file';
       doc.name = file.name;
       doc.handle = file.handle;
       doc.saved = file.text;
@@ -654,7 +744,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     // A tab that belongs to the saved project stays active (and its address clears,
     // since it's a folder file now); a tab opened outside it gives way to the program,
     // so the next reload keeps this folder as the project.
-    const program = entries.find(f => !isLibrary(f.text)) ?? entries[0];
+    const program = entries.find(f => !isResourcePath(f.name) && !isLibrary(f.text)) ?? entries[0];
     if (active && entries.some(entry => entry.id === active.id)) onShow?.(active);
     else openProjectFile(program);
     const extra = entries.length - files.length;
@@ -741,7 +831,8 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       name: session.project.name || 'Project',
       kind: session.project.kind === 'example' ? 'example' : 'folder',
       files: session.project.files.map(f => ({
-        id: f.id, name: f.name, kind: f.kind === 'example' ? 'example' : 'file', crlf: !!f.crlf, handle: null,
+        id: f.id, name: f.name, kind: f.kind === 'example' ? 'example' : f.kind === 'resource' ? 'resource' : 'file',
+        crlf: !!f.crlf, handle: null,
         // An open file's saved text is in its doc; older sessions stored it here.
         text: f.text ?? byId.get(f.id)?.saved ?? '',
       })),
@@ -790,7 +881,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   async function loadHandles() {
     if (!canPick) return;
     const files = (project?.files ?? []).filter(f => (f.kind ?? 'file') !== 'example' && !f.handle);
-    const waiting = docs.filter(d => d.kind === 'file' && !d.handle);
+    const waiting = docs.filter(d => (d.kind === 'file' || d.kind === 'resource') && !d.handle);
     const ids = [...new Set([...files.map(f => f.id), ...waiting.map(d => d.id)])];
     if (!ids.length) return;
     const found = await handles('readonly', s => ids.map(id => s.get(id))).catch(() => []);

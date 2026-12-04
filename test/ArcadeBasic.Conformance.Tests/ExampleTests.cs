@@ -43,6 +43,21 @@ public class ExampleTests
             .OrderBy(f => f)
             .Select(f => new object[] { Path.GetFileName(f) });
 
+    /// <summary>The web build embeds bundled resources by file name alone (see
+    /// ArcadeBasic.Web.csproj), so two resources can't share a name.</summary>
+    [Fact]
+    public void BundledResourceFileNamesAreUnique()
+    {
+        foreach (var folder in new[] { "resources", "images" })
+        {
+            var dir = Path.Combine(ExamplesDir(), folder);
+            if (!Directory.Exists(dir)) continue;
+            var names = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                .Select(f => Path.GetFileName(f) ?? "").ToList();
+            Assert.Equal(names.Count, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        }
+    }
+
     [Theory]
     [MemberData(nameof(DeterministicExamples))]
     public void EachExamplePrintsWhatItAlwaysHas(string name, string stdin)

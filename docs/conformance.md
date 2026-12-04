@@ -58,7 +58,7 @@ The **Real-time** module (ANSI X3.113 §14) is a different beast: parallel secti
 LET / assignment without LET
 PRINT / PRINT USING / PRINT #channel /
 INPUT / INPUT #channel / LINE INPUT / LINE INPUT #channel
-READ / DATA / RESTORE
+READ / DATA / DATA FILE (extension) / RESTORE
 GOTO / GO TO / GOSUB / RETURN
 ON i GOTO / ON i GOSUB (with optional ELSE)
 STOP / END / RUN
@@ -81,6 +81,17 @@ CAUSE / RETRY / CONTINUE
 MODULE / END MODULE
 PUBLIC / PRIVATE
 ```
+
+### `DATA FILE`
+
+**EXTENSION:** `DATA FILE "name"` includes another file's `DATA` items at that point in
+the enclosing program unit's data pool, as if they were typed there (a picture resource,
+say). The file holds `DATA` lines and comments only; it can't nest another `DATA FILE`.
+**IMPLEMENTATION-DEFINED:** the host resolves the name like a `LIBRARY`'s — the CLI next
+to the file that names it, the browser IDE among the project's files, then the bundled
+examples — and reports a missing file as `FB0212` and a non-`DATA` statement in it as
+`FB0213`. The items are part of the compiled program, so a compiled or exported program
+needs no resource file at run time.
 
 ### `ON i GOTO` / `ON i GOSUB`
 

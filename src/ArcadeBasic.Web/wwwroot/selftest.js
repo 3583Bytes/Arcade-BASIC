@@ -525,7 +525,7 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
   });
 
   await step('pictureEditor', async () => {
-    documents.openExample('maze3d-textures.bas');
+    documents.openExample('resources/maze3d.pic');
     const result = { pictures: findPictures(view.state.doc).map(p => `${p.name || '(unnamed)'} ${p.width}x${p.height} @${p.firstLine}`) };
     const stone = findPictures(view.state.doc).find(p => p.name === 'stone');
     const colourLine = view.state.doc.lineAt(view.state.doc.toString().indexOf('DATA 0.10, 0.10, 0.16')).number;
@@ -616,8 +616,8 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
     $('paletteGrid').children[200].click();
     $('paletteInsert').click();
     result.inserted = view.state.doc.toString().split('\n').find(l => l.includes('(200)'));
-    // maze3d's colour DATA (in its textures library): a swatch per colour.
-    documents.openExample('maze3d-textures.bas');
+    // maze3d's colour DATA (in its texture resource): a swatch per colour.
+    documents.openExample('resources/maze3d.pic');
     editor.goToLine(view.state.doc.lineAt(view.state.doc.toString().indexOf('DATA 0.10, 0.10, 0.16')).number);
     await pause(150);
     const line92 = [...view.contentDOM.querySelectorAll('.cm-line')].find(l => l.textContent.trim().startsWith('DATA 0.10, 0.10, 0.16'));
@@ -769,10 +769,10 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
   });
 
   await step('saveExample', async () => {
-    // File → Save the example to a folder: maze3d's program and both libraries are
-    // written, a program already in the folder comes too, and the folder becomes the
-    // project. A browser without a folder picker gets a zip instead; a fake folder
-    // handle stands in for the picker, so both halves are checked.
+    // File → Save the example to a folder: maze3d's program, both libraries and its
+    // texture resource are written, a program already in the folder comes too, and
+    // the folder becomes the project. A browser without a folder picker gets a zip
+    // instead; a fake folder handle stands in for the picker, so both halves are checked.
     const select = $('examples');
     select.value = 'maze3d.bas';
     select.dispatchEvent(new Event('change'));
@@ -796,28 +796,49 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
       restorePicker();
     }
 
-    // A folder with a program of its own already in it.
+    // A folder with a program of its own already in it. Its handles know their
+    // folders, so resources/maze3d.pic is written and adopted like a real folder.
     const written = new Map([['handy.bas', '! handy.bas — already in the folder\n']]);
     const handles = new Map();
     const handle = name => {
       if (!handles.has(name)) handles.set(name, {
-        name, kind: 'file',
+        name: name.split('/').pop(), kind: 'file',
         async getFile() { return new File([written.get(name) ?? ''], name); },
         async createWritable() { return { write: async data => written.set(name, data), close: async () => {} }; },
         async isSameEntry(other) { return other === handles.get(name); },
       });
       return handles.get(name);
     };
-    const folder = {
-      name: 'maze3d-folder', kind: 'directory',
-      async getFileHandle(name, options = {}) {
-        if (!written.has(name) && !options.create) {
-          const missing = new Error(`${name} is not there`); missing.name = 'NotFoundError'; throw missing;
+    const makeDir = (prefix, name) => ({
+      name, kind: 'directory',
+      async getFileHandle(fileName, options = {}) {
+        const full = prefix ? `${prefix}/${fileName}` : fileName;
+        if (!written.has(full) && !options.create) {
+          const missing = new Error(`${full} is not there`); missing.name = 'NotFoundError'; throw missing;
         }
-        return handle(name);
+        if (!written.has(full)) written.set(full, '');
+        return handle(full);
       },
-      async *values() { for (const name of written.keys()) yield handle(name); },
-    };
+      async getDirectoryHandle(dirName, options = {}) {
+        const full = prefix ? `${prefix}/${dirName}` : dirName;
+        if (![...written.keys()].some(key => key.startsWith(full + '/')) && !options.create) {
+          const missing = new Error(`${full} is not there`); missing.name = 'NotFoundError'; throw missing;
+        }
+        return makeDir(full, dirName);
+      },
+      async *values() {
+        const dirs = new Set();
+        for (const key of [...written.keys()].sort()) {
+          const rest = prefix ? (key.startsWith(prefix + '/') ? key.slice(prefix.length + 1) : null) : key;
+          if (!rest) continue;
+          const slash = rest.indexOf('/');
+          if (slash >= 0) dirs.add(rest.slice(0, slash));
+          else yield handle(key);
+        }
+        for (const dir of dirs) yield makeDir(prefix ? `${prefix}/${dir}` : dir, dir);
+      },
+    });
+    const folder = makeDir('', 'maze3d-folder');
     const item = document.querySelector('[data-action="saveExample"]');
     try {
       window.showDirectoryPicker = async () => folder;
@@ -841,10 +862,22 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
       setText('! changed after saving the example\n' + view.state.doc.toString());
       const saved = await documents.save();
       const throughHandle = written.get(name)?.startsWith('! changed after saving');
+      // Open that folder again: its resources come back as project files, and a
+      // resource saves through its own handle.
+      window.showDirectoryPicker = async () => folder;
+      const reopened = await documents.openFolder();
+      const reopenedResource = documents.project.files.find(f => f.name === 'resources/maze3d.pic');
+      if (reopenedResource) {
+        documents.openProjectFile(reopenedResource);
+        setText('! resource saved in place\n' + view.state.doc.toString());
+      }
+      const resourceSaved = reopenedResource ? await documents.save() : null;
+      const resourceThroughHandle = written.get('resources/maze3d.pic')?.startsWith('! resource saved in place');
       return { zipped, writtenNames: [...written.keys()].sort(), savedToFolder, first,
                againWithoutExample, disabledAfter, enabledAgain, askedReplace, replaced,
                fileLinked: active.handle === handle(name), saveLinked: saved && throughHandle,
                dirty: active.dirty, activeKind: active.kind,
+               reopened, reopenedFiles: projectFiles(), resourceSaved, resourceThroughHandle,
                project: { kind: documents.project.kind, name: documents.project.name, files: projectFiles() } };
     } finally {
       restorePicker();

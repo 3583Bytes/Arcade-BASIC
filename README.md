@@ -76,11 +76,11 @@ gamepad works on any screen, and the IDE installs from the browser to open with 
 <table>
   <tr>
     <td width="50%"><img src="docs/images/debugger.png" alt="The debugger paused on a breakpoint in Breakout's main loop, the variables beside the code"></td>
-    <td width="50%"><img src="docs/images/pixel-editor.png" alt="The pixel editor open on a 16 × 16 stone texture kept in DATA lines"></td>
+    <td width="50%"><img src="docs/images/pixel-editor.png" alt="The pixel editor open on a 16 × 16 stone texture kept in a resource picture file"></td>
   </tr>
   <tr>
     <td><b>A debugger</b>: breakpoints, stepping over, into and out, and every variable as it changes.</td>
-    <td><b>A pixel editor</b> for the sprites and textures a program keeps in <code>DATA</code> lines.</td>
+    <td><b>A pixel editor</b> for the sprites and textures a program keeps in <code>DATA</code> lines or a resource picture file.</td>
   </tr>
   <tr>
     <td><img src="docs/images/tune-editor.png" alt="The tune editor: a piano roll and keyboard for a PLAY string"></td>
@@ -101,8 +101,8 @@ gamepad works on any screen, and the IDE installs from the browser to open with 
 </table>
 
 Also: problems underlined as you type, completion, go to definition, an outline and folding for
-long programs, programs in several files (`LIBRARY`), colour swatches and a palette, sound, and
-the files your programs write kept in the browser. The IDE's own guide is
+long programs, programs in several files (`LIBRARY`) and picture files (`DATA FILE`), colour
+swatches and a palette, sound, and the files your programs write kept in the browser. The IDE's own guide is
 [`src/ArcadeBasic.Web/README.md`](src/ArcadeBasic.Web/README.md).
 
 ## The language
@@ -145,8 +145,9 @@ What's in it:
 - **Numbers that add up:** exact decimal arithmetic (`0.1 + 0.2` is `0.3`), or
   `OPTION ARITHMETIC NATIVE` for hardware speed; matrices with `MAT` (`+`, `*`, `TRN`, `INV`, …).
 - **Exceptions:** `WHEN … USE`, `CAUSE EXCEPTION`, `RETRY`, `CONTINUE`, named handlers.
-- **Text and files:** `PRINT USING` pictures, `INPUT`, `READ`/`DATA`, files on channels
-  (`OPEN #1: NAME "scores.txt"`), exact-value `INTERNAL` records.
+- **Text and files:** `PRINT USING` pictures, `INPUT`, `READ`/`DATA` (or `DATA FILE` for a
+  picture kept in a resource), files on channels (`OPEN #1: NAME "scores.txt"`), exact-value
+  `INTERNAL` records.
 - **Graphics:** the standard's `SET WINDOW`, `GRAPH LINES`/`AREA`/`TEXT` with clipping, and
   `MAT GRAPH CELLS` and `SET COLOR MIX` for pixels and a 256-colour palette; the mouse with
   `GET MOUSE` and `LOCATE POINT`.

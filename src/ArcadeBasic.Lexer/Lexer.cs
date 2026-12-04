@@ -88,7 +88,7 @@ public sealed class BasicLexer
 
         _atLineStart = false;
 
-        if (_dataItemNext && TryLexUnquotedString(start, out var unquoted))
+        if (_dataItemNext && !AtDataFile() && TryLexUnquotedString(start, out var unquoted))
         {
             return unquoted;
         }
@@ -253,6 +253,23 @@ public sealed class BasicLexer
         }
 
         return MakeToken(TokenKind.NumericLiteral, start, _pos - start);
+    }
+
+    /// <summary>Whether the next token starts a <c>DATA FILE "name"</c> statement: there,
+    /// FILE is the statement's keyword, not a DATA item.</summary>
+    private bool AtDataFile()
+    {
+        var p = _pos;
+        while (p < _text.Length && IsSpace(_text[p])) p++;
+        if (p + 4 > _text.Length ||
+            !_text.AsSpan(p, 4).Equals("FILE", StringComparison.OrdinalIgnoreCase)) return false;
+        if (p + 4 < _text.Length && IsIdentContinue(_text[p + 4])) return false;
+        p += 4;
+        while (p < _text.Length && IsSpace(_text[p])) p++;
+        // A missing name (end of line, a colon, or a comment) is still the DATA FILE
+        // statement, so the parser says the name is missing rather than silently
+        // making FILE a data item. A comma or another token stays a DATA item.
+        return p >= _text.Length || _text[p] is '"' or ':' or '!' or '\n' or '\r';
     }
 
     /// <summary>A DATA item that's neither a quoted string nor a number — an unquoted string,

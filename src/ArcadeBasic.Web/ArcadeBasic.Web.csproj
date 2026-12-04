@@ -27,6 +27,10 @@
 
   <ItemGroup>
     <EmbeddedResource Include="..\..\examples\*.bas" LinkBase="Examples" LogicalName="Examples.%(Filename)%(Extension)" />
+    <!-- A bundled example's pictures and data (resources/ or images/), read with DATA FILE.
+         These are embedded by file name, so keep every bundled resource's name unique. -->
+    <EmbeddedResource Include="..\..\examples\resources\*" LogicalName="Examples.resources.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\examples\images\*" LogicalName="Examples.images.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
