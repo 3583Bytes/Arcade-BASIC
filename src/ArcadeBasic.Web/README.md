@@ -29,13 +29,18 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
 - **Six themes** — Midnight, Daylight, QBasic blue, Commodore 64, green screen and
   amber — each a set of CSS variables in `wwwroot/style.css` that the editor
   shares. The first visit follows the system's light or dark setting.
-- **Files**: New, Open, Save, Save as and drag-and-drop. A folder opened as a
-  project lists its `.bas` files in **▤ Files** beside the editor; click one to
-  open it in a tab (closing the tab leaves it in the project), and only the files
-  you are working on take a tab. In Chrome and Edge (the File System Access API) a
-  program stays linked to its file and Save writes straight back to it, even after
-  a reload; Firefox and Safari open with a file picker and save by downloading. A
-  file's line endings are kept as they were.
+- **Files**: New, Open, Save, Save as and drag-and-drop. A project — a folder
+  opened with *File → Open a folder…*, or a bundled example with its libraries —
+  lists its `.bas` files in **▤ Files** beside the editor; click one to open it in a
+  tab (closing the tab leaves it in the project), and only the files you are working
+  on take a tab; a project file's tab carries a small ▤. A bundled example's header
+  carries an **Example** tag, so it is clear the files aren't from a folder. A tab
+  opened outside the project is its own copy, even when it has a project file's name;
+  the project row (and a ▤ tab) is the project's copy. In Chrome and Edge (the File System Access
+  API) a program stays linked to its file
+  and Save writes straight back to it, even after a reload; Firefox and Safari open
+  with a file picker and save by downloading. A file's line endings are kept as they
+  were.
 - **Program files**: the files programs write (`OPEN #1: NAME "todo.board", ACCESS
   OUTPUT`) are kept in the browser — the page copies what a running program writes
   into local storage, and puts it back in the program's folder when it starts — so
@@ -43,23 +48,25 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   download, upload or delete.
 - **Programs in several files**: `LIBRARY "file.bas"` names another file whose
   modules and procedures join the program; the IDE finds it among the open tabs,
-  the project's other files, then the bundled examples (maze3d opens with its two).
-  *File → Open a folder* makes the folder a project: its program (the first file
-  whose first line doesn't name `@library`) opens in a tab and every `.bas` file in
-  the folder is listed in **▤ Files** (subfolders aren't part of the flat list), so a
-  library needn't have a tab to be found. F5 in a library's tab runs the program
-  that names it; problems in a library show on its `LIBRARY` line; breakpoints,
-  pauses and runtime errors work in any of
-  the files, bringing its tab forward (opening it from the project if need be); a
-  link to a program carries its own libraries along.
+  the project's other files, then the bundled examples. A bundled example is a
+  project too: maze3d's two libraries are listed in **▤ Files**, not opened as tabs,
+  and are still found when you run the program or click one to read it. *File →
+  Open a folder* makes the folder a project: its program (the first file whose first
+  line doesn't name `@library`) opens in a tab and every `.bas` file in the folder
+  is listed in **▤ Files** (subfolders aren't part of the flat list), so a library
+  needn't have a tab to be found. F5 in a library's tab runs the program that names
+  it; problems in a library show on its `LIBRARY` line; breakpoints, pauses and
+  runtime errors work in any of the files, bringing its tab forward (opening it
+  from the project if need be); a link to a program carries its own libraries
+  along.
 - **Finding your way round a long program**: *☰ Outline* lists its sections
   (comments ruled with `====` or `----`), `SUB`s, `FUNCTION`s, the lines `GOSUB`
   calls, and pictures, marking where the cursor is; folding (the ▾ in the margin,
   or by keyboard) works on the same blocks and on indented bodies; *Go to*
   (⌘/Ctrl+Shift+O) jumps to any of them, or to a line number.
-- **Kept in this browser**: every open tab and its text, and the project's files,
-  are saved in `localStorage` as you type, so a reload brings it all back — the
-  Files panel too. Nothing is sent anywhere.
+- **Kept in this browser**: every open tab and its text, and the project's files
+  (a folder's or an example's), are saved in `localStorage` as you type, so a reload
+  brings it all back — the Files panel too. Nothing is sent anywhere.
 - **A debugger**: click beside a line number (or F9) for a breakpoint; the
   program stops before that line, which is marked, and the **Variables** panel shows
   every call in progress and its variables — arrays open to their elements, a

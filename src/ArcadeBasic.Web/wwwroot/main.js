@@ -100,7 +100,11 @@ const editor = createEditor($('editor'), {
 });
 const documents = createDocuments({
   editor, tabs: $('tabs'), project: $('project'), ask, notify, onShow: shown,
-  onProject: () => toggleProject(true),
+  // Opening a folder always shows its files. A multi-file example shows them the
+  // first time too, then the Files toggle's remembered choice is respected.
+  onProject: (name, kind) => {
+    if (kind === 'folder' || store.get('arcade-basic.projectPanel') == null) toggleProject(true);
+  },
   exampleSource: name => P.ExampleSource(name).replace(/\r\n?/g, '\n'),
 });
 
@@ -110,8 +114,12 @@ function shown(doc) {
   showFileInfo();
   showOutline();
   showCursor();
-  // The address names an example (…/#breakout), so a link can open it.
-  const hash = doc.kind === 'example' ? '#' + doc.name.replace(/\.bas$/, '') : '';
+  // The address names an example (…/#breakout), so a link can open it. A library
+  // tab names the program that uses it, not the library (which isn't a program).
+  const source = doc.kind === 'example' ? programSource(doc) : null;
+  const owner = source?.doc ?? source?.file ?? doc;
+  const isExample = owner.kind === 'example';
+  const hash = isExample ? '#' + owner.name.replace(/\.bas$/, '') : '';
   if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
 }
 
@@ -278,30 +286,58 @@ const textOf = doc => (doc === documents.active ? editor.state : doc.state).doc.
 const libraryNames = text => [...text.matchAll(/^\s*(?:\d+\s+)?LIBRARY\s+(.+)$/gim)]
   .flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(q => q[1]));
 
-/** The other open programs — and the project's files not open — as LIBRARY can name
- *  them: [names, texts]. An open tab of the same name shadows the project's copy. */
+/** Whether a source file is a library (@library on its first line), not a program. */
+const isLibraryText = text => /@library/i.test(text.split('\n', 1)[0]);
+
+/** The other programs and the project's files as LIBRARY can name them: [names, texts].
+ *  The project's copy wins over a tab opened outside it with the same name. */
 function openPrograms(except, exceptName = null) {
+  const skip = String(exceptName ?? except?.name ?? '').toLowerCase();
+  const project = documents.projectSources(skip || null);
+  const projectNames = new Set(project.map(s => s.name.toLowerCase()));
   const docs = documents.all.filter(d => d !== except &&
-    (!exceptName || d.name.toLowerCase() !== exceptName.toLowerCase()));
-  const [names, texts] = documents.closedProjectFiles();
-  const libraries = names.map((name, i) => [name, texts[i]])
-    .filter(([name]) => !exceptName || name.toLowerCase() !== exceptName.toLowerCase());
-  return [[...docs.map(d => d.name), ...libraries.map(([name]) => name)],
-          [...docs.map(textOf), ...libraries.map(([, text]) => text)]];
+    d.name.toLowerCase() !== skip && !projectNames.has(d.name.toLowerCase()));
+  return [[...project.map(s => s.name), ...docs.map(d => d.name)],
+          [...project.map(s => s.text), ...docs.map(textOf)]];
 }
 
-/** The program a tab belongs to (another open program, or a project file, that names
- *  it in LIBRARY; else the tab), as its text and doc — without opening any tab. */
+/** The program a tab belongs to (another open program, or a project file — a
+ *  folder's or an example's — that names it in LIBRARY; else the tab), as its text
+ *  and doc — without opening any tab. */
 function programSource(doc) {
-  const names = d => libraryNames(textOf(d)).some(n => n.toLowerCase() === doc.name.toLowerCase());
-  const open = documents.all.find(d => d !== doc && names(d));
-  if (open) return { doc: open, file: null, name: open.name, text: textOf(open) };
-  const openNames = new Set(documents.all.map(d => d.name.toLowerCase()));
-  const file = documents.project?.files.find(f =>
-    !openNames.has(f.name.toLowerCase()) &&
-    libraryNames(f.text).some(n => n.toLowerCase() === doc.name.toLowerCase()));
-  return file ? { doc: null, file, name: file.name, text: file.text }
-              : { doc, file: null, name: doc.name, text: textOf(doc) };
+  // Follow LIBRARY up through any number of files: a library named by another
+  // library belongs to the program at the top, not to the file in between. The
+  // current project's files decide before open tabs do: when ui-gallery and
+  // kanban are both open, ui.bas belongs to the project (kanban), not to the
+  // example tab that happened to be opened first.
+  const seen = new Set();
+  let current = doc, source = null;
+  const projectText = file => {
+    const open = documents.all.find(d => d.id === file.id);
+    return open ? textOf(open) : file.text;
+  };
+  while (!seen.has(current.name.toLowerCase())) {
+    seen.add(current.name.toLowerCase());
+    const names = text => libraryNames(text).some(n => n.toLowerCase() === current.name.toLowerCase());
+    const owners = (documents.project?.files ?? []).filter(f =>
+      !seen.has(f.name.toLowerCase()) && names(projectText(f)));
+    const projectOwner = owners.find(f => !isLibraryText(projectText(f))) ?? owners[0];
+    if (projectOwner) {
+      const open = documents.all.find(d => d.id === projectOwner.id);
+      source = open
+        ? { doc: open, file: null, name: open.name, text: textOf(open) }
+        : { doc: null, file: projectOwner, name: projectOwner.name, text: projectOwner.text };
+      current = open ?? projectOwner;
+      continue;
+    }
+    const openOwners = documents.all.filter(d =>
+      !seen.has(d.name.toLowerCase()) && names(textOf(d)));
+    const open = openOwners.find(d => !isLibraryText(textOf(d))) ?? openOwners[0];
+    if (!open) break;
+    source = { doc: open, file: null, name: open.name, text: textOf(open) };
+    current = open;
+  }
+  return source ?? { doc, file: null, name: doc.name, text: textOf(doc) };
 }
 
 /** What F5 runs from a tab: the program's doc, opening a project file behind the tab. */
@@ -311,16 +347,19 @@ function programFor(doc) {
 }
 
 /** The tab with one of the running program's files (by its number), reopening the same
- *  kind of source the run used (a project file or a bundled example) when it isn't open. */
+ *  kind of source the run used (a project file, a bundled example file, or an example
+ *  of its own) when it isn't open. */
 function docOfFile(file) {
   if (!run?.files) return run?.doc ?? null;
   const name = run.files[file];
   let doc = run.docs[file];
   if (doc && documents.all.includes(doc)) return doc;
-  const kind = doc?.kind ?? run.kinds?.[file] ??
-    (documents.projectFile(name) ? 'file' : P.Examples().includes(name) ? 'example' : null);
-  if (kind === 'example') doc = documents.openExample(name, false);
-  else if (kind === 'file') doc = documents.openProjectFile(documents.projectFile(name), false);
+  const entry = documents.projectFile(name);
+  const kind = doc?.kind ?? run.kinds?.[file] ?? entry?.kind ??
+    (P.Examples().includes(name) ? 'example' : null);
+  if (entry && entry.kind === kind) doc = documents.openProjectFile(entry, false);
+  else if (kind === 'example') doc = documents.openExample(name, false);
+  else if (kind === 'file' && (entry?.kind ?? 'file') === 'file') doc = documents.openProjectFile(entry, false);
   else doc = null;
   run.docs[file] = doc;
   return doc ?? null;
@@ -368,14 +407,14 @@ function start(text, onHalt, doc = null, stopAtFirst = false, program = null) {
   audio.reset();
   screen.newRun();
   const files = P.SourceFiles();
-  const docs = files.map((name, i) => i === 0 ? doc : documents.all.find(d => d.name.toLowerCase() === name.toLowerCase()) ?? null);
+  const docs = files.map((name, i) => i === 0 ? doc : documents.docForName(name));
   // What each source was when the run loaded it (a bundled example or a project file),
   // so a file closed during the run still opens the same kind on an error or pause.
   const kinds = files.map((name, i) => {
     const d = docs[i];
     if (d) return d.kind;
     if (program) return P.Examples().includes(name) ? 'example' : null;
-    return documents.projectFile(name) ? 'file' : P.Examples().includes(name) ? 'example' : null;
+    return documents.projectFile(name)?.kind ?? (P.Examples().includes(name) ? 'example' : null);
   });
   if (stopAtFirst) P.PauseAt(PAUSE);
   lastVariables = new Map();
@@ -1070,11 +1109,17 @@ playerSound.addEventListener('change', () => {
   soundBox.dispatchEvent(new Event('change'));
 });
 
-/** An example, and the bundled libraries it names in tabs beside it. */
+/** An example, and every bundled example it loads with LIBRARY (directly or through
+ *  another library), as the project in the Files panel. Only the program opens a tab. */
 function openExampleProgram(name) {
-  for (const library of libraryNames(P.ExampleSource(name)))
-    if (P.Examples().includes(library)) documents.openExample(library, false);
-  return documents.openExample(name);
+  const files = [name];
+  for (let i = 0; i < files.length; i++) {
+    for (const library of libraryNames(P.ExampleSource(files[i]))) {
+      const example = P.Examples().find(n => n.toLowerCase() === library.toLowerCase());
+      if (example && !files.some(n => n.toLowerCase() === example.toLowerCase())) files.push(example);
+    }
+  }
+  return documents.openExampleProject(name, files);
 }
 
 // -- Starting up -------------------------------------------------------------------------------
@@ -1134,7 +1179,13 @@ examples.addEventListener('change', () => {
   editor.focus();
 });
 
-if (!(await openAddress(startHash)) && !restored) openExampleProgram('maze3d.bas');
+// A reload that names the owner of the restored tab (the hash a library's tab
+// sets) shouldn't throw away the restored library and reopen the program.
+const startExample = startHash.startsWith('#') ? exampleNamed(startHash.slice(1)) : undefined;
+const restoredOwner = documents.active?.kind === 'example' ? programSource(documents.active) : null;
+const keepsRestored = restored && startExample && documents.project?.kind === 'example' &&
+  (restoredOwner?.doc?.name ?? restoredOwner?.file?.name) === startExample;
+if (!keepsRestored && !(await openAddress(startHash)) && !restored) openExampleProgram('maze3d.bas');
 window.addEventListener('hashchange', () => openAddress(location.hash));
 $('run').disabled = false;
 $('loading').textContent = '';

@@ -220,9 +220,42 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
                      !!documents.projectFile('demo-main.bas');
     documents.persist();
     const savedSession = JSON.parse(localStorage.getItem('arcade-basic.session'));
+    // A bundled example, opened from the menu, is a project too: its program and
+    // libraries are listed, the libraries don't take tabs, and one opened from the
+    // panel is a tab of that project (closing it puts it back in the list).
+    const exampleLibs = ['maze3d-level.bas', 'maze3d-textures.bas'];
+    const exampleBefore = documents.all.length;
+    const hadExampleTabs = exampleLibs.filter(n => documents.all.some(d => d.name === n));
+    const select = $('examples');
+    select.value = 'maze3d.bas';
+    select.dispatchEvent(new Event('change'));
+    await pause(50);
+    const exampleListed = [...document.querySelectorAll('#project .file')].map(row => row.dataset.name);
+    const exampleNewTabs = documents.all.slice(exampleBefore).map(d => d.name);
+    const exampleTag = !document.querySelector('#project .projectKind')?.hidden;
+    const exampleLibTabs = exampleLibs.filter(n => documents.all.some(d => d.name === n));
+    document.querySelector('#project .file[data-name="maze3d-level.bas"]').click();
+    const exampleOpen = { active: documents.active.name, kind: documents.active.kind };
+    await documents.close(documents.active);
+    const exampleKept = !!document.querySelector('#project .file[data-name="maze3d-level.bas"]');
+    // A library shared by two examples belongs to the example whose project is showing.
+    select.value = 'ui-gallery.bas';
+    select.dispatchEvent(new Event('change'));
+    await pause(50);
+    select.value = 'kanban.bas';
+    select.dispatchEvent(new Event('change'));
+    await pause(50);
+    document.querySelector('#project .file[data-name="ui.bas"]').click();
+    $('run').click();
+    await pause(150);
+    const sharedOwner = { project: documents.project?.name, active: documents.active.name, hash: location.hash,
+                          log: document.querySelector('#log li:last-child .text')?.textContent };
+    $('stop').click();
     return { listed, opened, active, inTab, stillListed, output, reopenedTabs, reopened: reopened.name,
              source: source.text === lib, sourceKind: source.kind, kept: session.project?.files.map(f => f.name),
-             asked, savedAs, detached, projectKept: savedSession.project?.files.map(f => f.name) };
+             asked, savedAs, detached, projectKept: savedSession.project?.files.map(f => f.name),
+             exampleListed, exampleNewTabs, hadExampleTabs, exampleTag, exampleLibTabs, exampleOpen, exampleKept,
+             sharedOwner };
   });
 
   await step('sharedLink', async () => {

@@ -2,10 +2,10 @@
 // files. Each remembers where it came from (an example, a file, a new program, a
 // shared link) and its text as last saved, so its tab shows ● while it has changes.
 //
-// A folder opened as a project (File → Open a folder…) is a list of files of its
-// own: the Files panel beside the editor lists them all, and only the ones opened
-// are tabs. Each project file keeps its text and handle, so closing its tab leaves
-// it in the project, ready to open again.
+// A project is a folder opened as one (File → Open a folder…), or a bundled example
+// with its library files: the Files panel beside the editor lists them all, and only
+// the ones opened are tabs. Each project file keeps its text and handle, so closing
+// its tab leaves it in the project, ready to open again.
 //
 // Everything open is kept in this browser as you type (localStorage), so a reload
 // brings it all back. In browsers with the File System Access API (Chrome, Edge) a
@@ -25,14 +25,15 @@ const isLibrary = text => /@library/i.test(text.split('\n', 1)[0]);
  * editor: from createEditor. tabs: the tab strip element. project: the Files panel.
  * ask(question): a dialog (main.js). exampleSource(name): an example's text.
  * onShow(doc): a different program is showing, or the one showing changed name or
- * saved state. onProject(name): a folder was opened as the project. notify(text): a
- * short message for the status line.
+ * saved state. onProject(name, kind): a folder or a bundled example became the
+ * project. notify(text): a short message for the status line.
  */
 export function createDocuments({ editor, tabs, project: projectPanel, ask, exampleSource, onShow, onProject, notify }) {
   const docs = [];
   let active = null, running = null;
-  let project = null;   // { name, files: [{ id, name, text, crlf, handle }] } — the folder's files
+  let project = null;   // { name, kind: 'folder' | 'example', files: [{ id, name, text, crlf, handle, kind }] }
   const projectName = projectPanel?.querySelector('.projectName');
+  const projectKind = projectPanel?.querySelector('.projectKind');
   const projectItems = projectPanel?.querySelector('.items');
   const projectEmpty = projectPanel?.querySelector('.empty');
 
@@ -94,8 +95,12 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   function render() {
     const items = docs.map(doc => {
       const tab = document.createElement('div');
-      tab.className = 'tab' + (doc === active ? ' active' : '') + (doc.dirty ? ' dirty' : '');
-      tab.title = describe(doc);
+      const entry = fileOf(doc.id);
+      tab.className = 'tab' + (doc === active ? ' active' : '') + (doc.dirty ? ' dirty' : '') +
+        (entry ? ' inProject' : '');
+      tab.title = entry
+        ? `${describe(doc)} — ${project?.kind === 'example' ? 'bundled example' : 'project'} file`
+        : describe(doc);
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(doc === active));
       const mark = document.createElement('span');
@@ -103,6 +108,12 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       mark.textContent = doc === running ? '▶' : '';
       const name = document.createElement('span');
       name.textContent = doc.name;
+      const projectMark = entry ? document.createElement('span') : null;
+      if (projectMark) {
+        projectMark.className = 'projectMark';
+        projectMark.textContent = '▤';
+        projectMark.title = project?.kind === 'example' ? 'Bundled example file' : 'Folder project file';
+      }
       const close = document.createElement('button');
       close.className = 'close';
       close.type = 'button';
@@ -112,7 +123,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       close.addEventListener('click', e => { e.stopPropagation(); closeDoc(doc); });
       tab.addEventListener('click', () => { if (doc !== active) show(doc); editor.focus(); });
       tab.addEventListener('auxclick', e => { if (e.button === 1) closeDoc(doc); });
-      tab.append(mark, name, close);
+      tab.append(...[mark, projectMark, name, close].filter(Boolean));
       return tab;
     });
     const plus = document.createElement('button');
@@ -138,34 +149,57 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     }
   }
 
-  // -- The project: a folder's files, listed beside the editor -------------------
+  // -- The project: a folder's or an example's files, listed beside the editor ------
 
   /** The project's file with this name (any case), or null. */
   function projectFile(name) {
     return project?.files.find(f => f.name.toLowerCase() === String(name).toLowerCase()) ?? null;
   }
 
-  /** The project's files that aren't open tabs, as LIBRARY sources: [names, texts]. */
-  function closedProjectFiles() {
-    const openNames = new Set(docs.map(d => d.name.toLowerCase()));
-    const files = (project?.files ?? []).filter(f => !openNames.has(f.name.toLowerCase()));
-    return [files.map(f => f.name), files.map(f => f.text)];
+  /** The project's files as LIBRARY sources, with an open project tab's current text.
+   *  A tab opened outside the project with the same name is a different source and is
+   *  not substituted here. */
+  function projectSources(exceptName = null) {
+    const skip = exceptName == null ? null : String(exceptName).toLowerCase();
+    return (project?.files ?? [])
+      .filter(f => !skip || f.name.toLowerCase() !== skip)
+      .map(f => {
+        const doc = docs.find(d => d.id === f.id);
+        return { name: f.name, kind: f.kind ?? 'file',
+                 text: doc ? (doc === active ? editor.state : doc.state).doc.toString() : f.text };
+      });
   }
 
-  /** A file's current text: from its open tab, else its project copy. */
+  /** A file's current text: the project's copy when the project has one, else an open tab. */
   function source(name) {
-    const doc = docs.find(d => d.name.toLowerCase() === String(name).toLowerCase());
-    if (doc) return { name: doc.name, kind: doc.kind, text: (doc === active ? editor.state : doc.state).doc.toString() };
-    const file = projectFile(name);
-    return file ? { name: file.name, kind: 'file', text: file.text } : null;
+    const key = String(name).toLowerCase();
+    const file = projectFile(key);
+    if (file) {
+      const doc = docs.find(d => d.id === file.id);
+      return { name: file.name, kind: file.kind ?? 'file',
+               text: doc ? (doc === active ? editor.state : doc.state).doc.toString() : file.text };
+    }
+    const doc = docs.find(d => d.name.toLowerCase() === key);
+    return doc ? { name: doc.name, kind: doc.kind, text: (doc === active ? editor.state : doc.state).doc.toString() } : null;
   }
 
-  /** A project file in a tab: its open tab, or a new one from its kept text. */
+  /** An open tab for a program file: the project's own tab when it has one, else a
+   *  same-name tab opened outside the project. */
+  function docForName(name) {
+    const key = String(name).toLowerCase();
+    const file = projectFile(key);
+    if (file) return docs.find(d => d.id === file.id) ?? null;
+    return docs.find(d => d.name.toLowerCase() === key) ?? null;
+  }
+
+  /** A project file in a tab: its open tab, or a new one from its kept text. A
+   *  project entry keeps its own identity: a tab of the same name opened outside the
+   *  project is a different source, not this file. */
   function openProjectFile(file, showIt = true) {
     if (!file) return null;
     const open = docs.find(d => d.id === file.id);
     if (open) { if (showIt && open !== active) show(open); return open; }
-    const doc = make({ id: file.id, name: file.name, kind: 'file', text: file.text, saved: file.text, crlf: file.crlf, handle: file.handle });
+    const doc = make({ id: file.id, name: file.name, kind: file.kind ?? 'file', text: file.text, saved: file.text, crlf: file.crlf, handle: file.handle });
     return add(doc, showIt);
   }
 
@@ -176,7 +210,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       const raw = String(file.text ?? '');
       if (raw.includes('\0')) { notify(`${file.name} isn't a text file`); continue; }
       entries.push({
-        id: newId(), name: file.name, text: raw.replace(/\r\n?/g, '\n'),
+        id: newId(), name: file.name, kind: 'file', text: raw.replace(/\r\n?/g, '\n'),
         crlf: file.crlf ?? raw.includes('\r\n'), handle: file.handle ?? null,
       });
     }
@@ -205,21 +239,51 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       if (doc) { entry.id = doc.id; entry.name = doc.name; }
     }
 
-    project = { name: name || 'Project', files: entries };
+    project = { name: name || 'Project', kind: 'folder', files: entries };
     render();
     persist();
     keepHandles(entries);
     openProjectFile(entries.find(f => !isLibrary(f.text)) ?? entries[0]);
     editor.focus();
-    onProject?.(project.name);
+    onProject?.(project.name, 'folder');
     return project.name;
+  }
+
+  /** Make a bundled example and its library files the project, and open its program.
+   *  The libraries stay closed in the Files panel, so only the program takes a tab. */
+  function openExampleProject(program, libraries = []) {
+    const names = [program, ...libraries].filter((name, i, all) =>
+      name && all.findIndex(n => n.toLowerCase() === name.toLowerCase()) === i);
+    if (!names.length) return null;
+    const openExamples = docs.filter(d => d.kind === 'example');
+    const entries = names.map(name => {
+      const open = openExamples.find(d => d.name.toLowerCase() === name.toLowerCase());
+      return {
+        id: open?.id ?? newId(), name, kind: 'example', handle: null, crlf: false,
+        text: exampleSource(name).replace(/\r\n?/g, '\n'),
+      };
+    });
+    project = { name: program.replace(/\.bas$/i, '') || 'Example', kind: 'example', files: entries };
+    render();
+    persist();
+    const doc = openProjectFile(entries.find(f => f.name === program) ?? entries[0]);
+    editor.focus();
+    // The panel takes the place of the library tabs an example used to open: show it
+    // the first time (main.js decides, so a hidden panel stays hidden afterwards).
+    if (entries.length > 1) onProject?.(project.name, 'example');
+    return doc;
   }
 
   function renderProject() {
     if (!projectItems) return;
     const files = [...(project?.files ?? [])].sort((a, b) => a.name.localeCompare(b.name));
     projectName.textContent = project?.name ?? 'Files';
-    projectName.title = project?.name ?? '';
+    projectName.title = project?.kind === 'example' ? `${project.name} — a bundled example` : project?.name ?? '';
+    if (projectKind) {
+      projectKind.hidden = project?.kind !== 'example';
+      projectKind.textContent = 'Example';
+      projectKind.title = 'A bundled example: click a file to open it in a tab';
+    }
     projectItems.hidden = files.length === 0;
     projectEmpty.hidden = files.length > 0;
     projectItems.replaceChildren(...files.map(file => {
@@ -228,7 +292,8 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
       row.type = 'button';
       row.className = 'file' + (doc === active ? ' active' : '') + (doc?.dirty ? ' dirty' : '');
       row.dataset.name = file.name;
-      row.title = doc ? `${describe(doc)}${doc === running ? ' — running' : ''}` : `${file.name} — click to open it in a tab`;
+      row.title = doc ? `${describe(doc)}${doc === running ? ' — running' : ''}` :
+        file.kind === 'example' ? `${file.name} — a bundled example file; click to open it in a tab` : `${file.name} — click to open it in a tab`;
       if (doc === active) row.setAttribute('aria-current', 'true');
       const state = [doc?.dirty && 'unsaved changes', doc === running && 'running'].filter(Boolean).join(', ');
       if (state) row.setAttribute('aria-description', state);
@@ -267,8 +332,11 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     return doc;
   }
 
-  /** An example: its tab if it's open, else a new one. */
+  /** An example: its tab if it's open, a closed file of the example project's, else
+   *  a new one. */
   function openExample(name, showIt = true) {
+    const file = project?.kind === 'example' ? projectFile(name) : null;
+    if (file) return openProjectFile(file, showIt);
     const open = docs.find(d => d.kind === 'example' && d.name === name);
     if (open) { if (showIt && open !== active) show(open); return open; }
     return add(make({ name, kind: 'example', text: exampleSource(name) }), showIt);
@@ -423,7 +491,11 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     doc.dirty = (doc === active ? editor.state : doc.state).doc.toString() !== text;   // typed while saving?
     const file = fileOf(doc.id);
     const sameFile = !!(file && file.handle && doc.handle && await doc.handle.isSameEntry(file.handle).catch(() => false));
-    if (file && saveAs && !sameFile) {
+    if (file?.kind === 'example') {
+      // Saving an example writes a copy (a download, or a new file): the bundled
+      // example stays in the project, with its own text, and this tab leaves it.
+      doc.id = newId();
+    } else if (file && saveAs && !sameFile) {
       // A copy saved elsewhere is a tab of its own: the folder's file stays in the
       // project, with its own text and handle, and this tab leaves it.
       doc.id = newId();
@@ -500,10 +572,11 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     const session = {
       active: active?.id,
       project: project ? {
-        name: project.name,
+        name: project.name, kind: project.kind,
         // An open file's text is in its doc (and its saved text too); only a closed
         // file needs its copy here, so a project isn't kept twice.
-        files: project.files.map(f => ({ id: f.id, name: f.name, text: openIds.has(f.id) ? null : f.text, crlf: f.crlf })),
+        files: project.files.map(f => ({ id: f.id, name: f.name, kind: f.kind ?? 'file',
+                                         text: openIds.has(f.id) ? null : f.text, crlf: f.crlf })),
       } : null,
       docs: docs.map(d => {
         const text = d.state.doc.toString();
@@ -527,8 +600,9 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     const byId = new Map(restored.map(d => [d.id, d]));
     project = session.project?.files?.length ? {
       name: session.project.name || 'Project',
+      kind: session.project.kind === 'example' ? 'example' : 'folder',
       files: session.project.files.map(f => ({
-        id: f.id, name: f.name, crlf: !!f.crlf, handle: null,
+        id: f.id, name: f.name, kind: f.kind === 'example' ? 'example' : 'file', crlf: !!f.crlf, handle: null,
         // An open file's saved text is in its doc; older sessions stored it here.
         text: f.text ?? byId.get(f.id)?.saved ?? '',
       })),
@@ -569,7 +643,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
   }
   async function loadHandles() {
     if (!canPick) return;
-    const files = (project?.files ?? []).filter(f => !f.handle);
+    const files = (project?.files ?? []).filter(f => (f.kind ?? 'file') !== 'example' && !f.handle);
     const waiting = docs.filter(d => d.kind === 'file' && !d.handle);
     const ids = [...new Set([...files.map(f => f.id), ...waiting.map(d => d.id)])];
     if (!ids.length) return;
@@ -596,7 +670,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     get canPick() { return canPick; },
     describe, update, refresh, restore, persist, show,
     newProgram, openExample, openShared, openFiles, openFolder, openFile, openDropped, save, close: closeDoc,
-    openProject, openProjectFile, projectFile, closedProjectFiles, source,
+    openProject, openExampleProject, openProjectFile, projectFile, projectSources, docForName, source,
     setRunning(doc) { running = doc; render(); },
   };
 }
