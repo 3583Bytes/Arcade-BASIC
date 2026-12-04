@@ -141,6 +141,13 @@ jobs:
     if: ${{ !cancelled() && needs.site.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Removing a duplicate "github-pages" artifact needs actions: write, asked for here
+    # alone rather than for the whole workflow. This narrows the job's scopes, so it has
+    # no id-token: the deploy job, which needs one for Pages, keeps the workflow's set.
+    permissions:
+      contents: read
+      pages: write                        # (configure-pages reads the site's settings)
+      actions: write                      # (delete a duplicate "github-pages" artifact)
     steps:
       - uses: actions/checkout@v4
 
@@ -165,9 +172,37 @@ jobs:
 
       - uses: actions/configure-pages@v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - name: Upload the site as the Pages artifact
+        id: upload
+        uses: actions/upload-pages-artifact@v3
         with:
           path: publish/site
+
+      # deploy-pages needs exactly one artifact named "github-pages": with two it refuses
+      # to choose, then fails on every re-run too. Re-running this workflow keeps the
+      # previous attempt's artifacts, so the upload above adds a second; a retried upload
+      # can leave a first copy (actions/upload-pages-artifact#97). Keep only the reported one.
+      - name: Keep one Pages artifact
+        uses: actions/github-script@v9
+        env:
+          KEEP: ${{ steps.upload.outputs.artifact_id }}
+        with:
+          script: |
+            const keep = Number(process.env.KEEP);
+            if (!Number.isInteger(keep) || keep <= 0) {
+              core.setFailed(`The upload did not report an artifact id (got "${process.env.KEEP}").`);
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+              owner, repo, run_id: context.runId, name: 'github-pages', per_page: 100,
+            });
+            const others = data.artifacts.filter((artifact) => artifact.id !== keep);
+            for (const artifact of others) {
+              core.info(`Deleting "github-pages" artifact ${artifact.id} from this run; keeping ${keep}.`);
+              await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: artifact.id });
+            }
+            if (!others.length) core.info(`"github-pages" ${keep} is the only artifact of that name in this run.`);
 
   deploy:
     name: Deploy to GitHub Pages
