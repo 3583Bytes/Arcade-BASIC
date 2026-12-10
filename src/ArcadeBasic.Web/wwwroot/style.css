@@ -158,6 +158,7 @@ header label { display: flex; gap: 6px; align-items: center; white-space: nowrap
   display: flex; width: 100%; justify-content: space-between; gap: 24px; padding: 6px 10px; border: 0; border-radius: 5px; white-space: nowrap;
   background: transparent; color: inherit; text-align: left; cursor: pointer;
 }
+.menu-list button[hidden] { display: none; }
 .menu-list button:hover, .menu-list button:focus-visible { background: var(--hover); outline: none; }
 [data-theme="qbasic"] .menu-list button:hover, [data-theme="qbasic"] .menu-list button:focus-visible { background: #000; color: #aaaaaa; }
 .menu-list button:disabled { opacity: .45; cursor: default; }

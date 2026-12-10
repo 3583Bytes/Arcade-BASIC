@@ -769,7 +769,7 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
   });
 
   await step('saveExample', async () => {
-    // File → Save the example to a folder: maze3d's program, both libraries and its
+    // File → Save Project As: maze3d's program, both libraries and its
     // texture resource are written, a program already in the folder comes too, and
     // the folder becomes the project. A browser without a folder picker gets a zip
     // instead; a fake folder handle stands in for the picker, so both halves are checked.
@@ -842,18 +842,21 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
     const item = document.querySelector('[data-action="saveExample"]');
     try {
       window.showDirectoryPicker = async () => folder;
-      const savedToFolder = await documents.saveExample();
+      const display = () => getComputedStyle(item).display;
+      item.click();                       // through the File menu's action
+      const savedToFolder = await waitUntil(() => documents.project?.kind === 'folder');
       const projectFiles = () => documents.project.files.map(f => [f.name, f.kind]);
       const first = { files: projectFiles(), kind: documents.project.kind, name: documents.project.name,
-                      exampleTag: !document.querySelector('#project .projectKind').hidden };
-      // It's a folder project now, so the example action is refused (and disabled).
+                      exampleTag: !document.querySelector('#project .projectKind').hidden,
+                      label: item.textContent.trim(), hidden: item.hidden, display: display() };
+      // It's a folder project now, so the example action is refused (and hidden).
       const againWithoutExample = await documents.saveExample();
-      const disabledAfter = item.disabled;
+      const disabledAfter = item.disabled, hiddenAfter = item.hidden, displayAfter = display();
       // Open the example again (as the Examples menu does), and save over those files.
       select.value = 'maze3d.bas';
       select.dispatchEvent(new Event('change'));
       await pause(50);
-      const enabledAgain = !item.disabled;
+      const enabledAgain = !item.disabled, visibleAgain = !item.hidden, displayAgain = display();
       const again = documents.saveExample();
       const askedReplace = await answer('replace');
       const replaced = await again;
@@ -874,10 +877,12 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
       const resourceSaved = reopenedResource ? await documents.save() : null;
       const resourceThroughHandle = written.get('resources/maze3d.pic')?.startsWith('! resource saved in place');
       return { zipped, writtenNames: [...written.keys()].sort(), savedToFolder, first,
-               againWithoutExample, disabledAfter, enabledAgain, askedReplace, replaced,
+               againWithoutExample, disabledAfter, hiddenAfter, displayAfter,
+               enabledAgain, visibleAgain, displayAgain, askedReplace, replaced,
                fileLinked: active.handle === handle(name), saveLinked: saved && throughHandle,
                dirty: active.dirty, activeKind: active.kind,
                reopened, reopenedFiles: projectFiles(), resourceSaved, resourceThroughHandle,
+               hiddenAfterReopen: item.hidden, displayAfterReopen: display(),
                project: { kind: documents.project.kind, name: documents.project.name, files: projectFiles() } };
     } finally {
       restorePicker();
@@ -895,26 +900,30 @@ export async function ideSelftest({ P, editor, documents, pack, openAddress, $, 
       !/^\s*(?:\d+\s+)?LIBRARY\s/mi.test(source(name)));
 
     await documents.openProject('menu-test-folder', [{ name: 'only.bas', text: '10 END\n' }]);
-    const folderBefore = { disabled: item.disabled, kind: documents.project.kind };
+    const display = () => getComputedStyle(item).display;
+    const folderBefore = { disabled: item.disabled, hidden: item.hidden, display: display(), kind: documents.project.kind };
     let singleState = null;
     if (single) {
       documents.openExample(single);                       // a tab, not the project
-      const before = item.disabled;
+      const before = item.disabled, beforeHidden = item.hidden;
       select.value = single;
       select.dispatchEvent(new Event('change'));
       await pause(50);
-      singleState = { before, disabled: item.disabled, kind: documents.project.kind,
+      singleState = { before, beforeHidden, disabled: item.disabled, hidden: item.hidden,
+                      display: display(), label: item.textContent.trim(), kind: documents.project.kind,
                       files: documents.project.files.length, active: documents.active.name };
     }
 
     await documents.openProject('menu-test-folder-2', [{ name: 'only.bas', text: '10 END\n' }]);
     documents.openExample('maze3d.bas');
-    const multiBefore = item.disabled;
+    const multiBefore = item.disabled, multiBeforeHidden = item.hidden;
     select.value = 'maze3d.bas';
     select.dispatchEvent(new Event('change'));
     await pause(50);
     return { single, folderBefore, singleState,
-             multi: { before: multiBefore, disabled: item.disabled, kind: documents.project.kind,
+             multi: { before: multiBefore, beforeHidden: multiBeforeHidden,
+                      disabled: item.disabled, hidden: item.hidden, display: display(),
+                      label: item.textContent.trim(), kind: documents.project.kind,
                       files: documents.project.files.length, active: documents.active.name } };
   });
 

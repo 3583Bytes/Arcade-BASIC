@@ -9,13 +9,18 @@ the last one. Releases before 2.0.0 are on the
 
 (Renamed to the version when it's released.)
 
+- **Save Project As**: *File → Save Project As…* — offered only while a bundled example
+  is the project — writes every file, including its libraries and `resources/`, to a
+  folder you choose and makes that folder the project. Without a folder picker it
+  downloads a zip to unzip and open. A folder project doesn't have the item: it is
+  already on the computer.
 - **Pictures in a resource file**: `DATA FILE "resources/maze3d.pic"` includes a text
   resource's `DATA` items at that point in the program — compiled in, so runs, links
   and exported programs need no file at run time. A project's `resources/` and
   `images/` folders are listed in the Files panel (a folder you open, or a bundled
   example), click one to edit it in a tab — a `.pic` of `DATA` rows opens in the pixel
-  editor — and Save writes it back; saving an example to a folder or a zip keeps the
-  relative paths. maze3d's nine palettes and textures moved to
+  editor — and Save writes it back; Save Project As keeps the relative paths. maze3d's
+  nine palettes and textures moved to
   `examples/resources/maze3d.pic`.
 - **Play on a phone**: on a touch screen the program's screen gets a pad over it — a D-pad,
   A for Space, Q to quit and Start for Enter — sending the keys programs already answer, so

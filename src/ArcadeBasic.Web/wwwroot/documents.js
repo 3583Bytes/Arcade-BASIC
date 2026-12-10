@@ -13,9 +13,8 @@
 // link across reloads) and Save writes straight back to it; elsewhere Open is a
 // file picker and Save downloads the file.
 //
-// A bundled example can go onto disk as a project folder (File → Save the example
-// to a folder…): every file is written, and that folder then is the project, its
-// files linked.
+// A bundled example can go onto disk as a project folder (File → Save Project As…):
+// every file is written, and that folder then is the project, its files linked.
 
 import { zip } from './zip.js';
 
@@ -682,10 +681,10 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     return entries;
   }
 
-  /** Save the example — its program and its libraries, with the changes in their open
-   *  tabs — as a project folder on the computer, and make that folder the project, its
-   *  files linked so Save writes to them. Without the File System Access API (Firefox,
-   *  Safari) it downloads as a zip to unzip, then open with File → Open a folder… */
+  /** Save Project As — the example's program, libraries and resources, with the changes
+   *  in their open tabs — as a project folder on the computer, and make that folder the
+   *  project, its files linked so Save writes to them. Without the File System Access API
+   *  (Firefox, Safari) it downloads a zip to unzip, then open with File → Open a folder… */
   async function saveExample() {
     if (project?.kind !== 'example') {
       notify(active?.kind === 'example'
@@ -705,7 +704,7 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
         notify(`Downloaded ${name} — unzip it, then File → Open a folder…`);
         return true;
       } catch (e) {
-        notify(`Couldn't save the example: ${e.message}`);
+        notify(`Couldn't save the project: ${e.message}`);
         return false;
       }
     }
@@ -714,14 +713,14 @@ export function createDocuments({ editor, tabs, project: projectPanel, ask, exam
     try {
       folder = await window.showDirectoryPicker({ mode: 'readwrite', id: 'arcade-basic-example' });
     } catch (e) {
-      if (e.name !== 'AbortError') notify(`Couldn't save the example: ${e.message}`);
+      if (e.name !== 'AbortError')         notify(`Couldn't save the project: ${e.message}`);
       return false;
     }
     let entries;
     try {
       entries = await writeFolder(folder, files);
     } catch (e) {
-      notify(`Couldn't save the example: ${e.message}`);
+              notify(`Couldn't save the project: ${e.message}`);
       return false;
     }
     if (!entries) return false;   // (Cancel at the replace question)

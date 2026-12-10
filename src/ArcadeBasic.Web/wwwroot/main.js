@@ -873,23 +873,25 @@ const actions = {
 };
 if (!('CompressionStream' in window))
   for (const item of document.querySelectorAll('[data-action^="share"]')) item.disabled = true;
-// Save the example: only an example project can go this way, and without a folder
-// picker it comes as a zip to unzip and open as a folder.
+// Save Project As: only a bundled example project can go this way (a folder project
+// is already on the computer), and without a folder picker it comes as a zip to
+// unzip and open as a folder. The item is hidden for any other project.
 const saveExampleItem = document.querySelector('[data-action="saveExample"]');
 function updateSaveExample() {
   if (!saveExampleItem) return;   // (a cached page from before the action)
   const example = documents.project?.kind === 'example';
+  saveExampleItem.hidden = !example;
   saveExampleItem.disabled = !example;
-  saveExampleItem.textContent = documents.canPickFolder ? 'Save the example to a folder…' : 'Download the example as a zip…';
-  saveExampleItem.title = example ? '' : `Open a bundled example from the Examples menu to ${
-    documents.canPickFolder ? 'save it as a project folder' : 'download it as a zip'}`;
+  saveExampleItem.title = !example ? '' : documents.canPickFolder
+    ? 'Write every file of this example to a folder on this computer'
+    : 'Download every file of this example as a zip';
 }
 $('projectOpen').addEventListener('click', () => actions.openFolder());
 
 // The File and Help menus.
 const menus = [...document.querySelectorAll('.menu')].map(menu => {
   const button = menu.querySelector('.tool'), list = menu.querySelector('.menu-list');
-  const items = () => [...list.querySelectorAll('button:not(:disabled)')];
+  const items = () => [...list.querySelectorAll('button:not(:disabled):not([hidden])')];
   const close = () => { list.classList.remove('open'); button.setAttribute('aria-expanded', 'false'); };
   button.addEventListener('click', () => {
     const open = !list.classList.contains('open');

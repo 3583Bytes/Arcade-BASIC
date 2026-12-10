@@ -40,9 +40,10 @@ The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
   API) a program stays linked to its file
   and Save writes straight back to it, even after a reload; Firefox and Safari open
   with a file picker and save by downloading. A file's line endings are kept as they
-  were. *File → Save the example to a folder…* writes every file of a bundled
-  example, changes included, into a folder you choose, and makes that folder the
-  project, its files linked — how a bundled example becomes a project of your own.
+  were. *File → Save Project As…* appears only while a bundled example is the project:
+  it writes every file of the example, changes included, into a folder you choose, and
+  makes that folder the project, its files linked — how a bundled example becomes a
+  project of your own. It isn't offered for a folder project, which is already local.
   The folder's other `.bas` files and its `resources/` and `images/` files come too, just
   as *Open a folder* would list them. Without a folder picker (Firefox, Safari) the
   example downloads as a zip containing the project folder, the resource paths and all;
@@ -210,7 +211,7 @@ the board, and what it saved; `?selftest=page` reports which program the address
 the tabs; `?selftest=ide` (`wwwroot/selftest.js`) uses the editor as a person
 would — colours, themes, problems, runtime errors, completion, go-to-definition,
 tabs, the project panel and multi-file projects, Save (catching the download), line endings,
-saving an example as a project folder (or a zip), links, play links, sound timing and Web
+Save Project As (to a folder, or a zip), links, play links, sound timing and Web
 Audio (oscillators started, with the test profile allowing autoplay), and the
 debugger (breakpoints, stepping, the Variables panel, values on hover), the views
 (Run shows Output, Alt+1/2/3), and the
