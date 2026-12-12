@@ -27,6 +27,14 @@ public sealed class BasicVm
     /// <summary>Per-run file channel table for OPEN / PRINT # / INPUT # / CLOSE.</summary>
     private readonly ChannelTable _channels = new();
 
+    /// <summary>Where TCPLISTEN / TCPCONNECT get their sockets. Null hosts get the
+    /// no-network provider; the CLI gives them the .NET provider.</summary>
+    private readonly ITcpProvider _tcp;
+    private readonly TcpLimits _tcpLimits;
+
+    /// <summary>The last TCP failure, for TCPERROR$.</summary>
+    private string _tcpError = "";
+
     /// <summary>Stack of active exception handlers — pushed by BeginWhen, popped by PopHandler or by an exception dispatch.</summary>
     private readonly Stack<HandlerFrame> _handlerStack = new();
 
@@ -148,7 +156,8 @@ public sealed class BasicVm
 
     public BasicVm(BcProgram program, TextWriter @out, TextReader @in,
         IGraphicsDevice? graphics = null, IKeyboard? keyboard = null,
-        IAudioDevice? audio = null, int? randomizeSeed = null)
+        IAudioDevice? audio = null, int? randomizeSeed = null, ITcpProvider? tcp = null,
+        TcpLimits? tcpLimits = null)
     {
         _program = program;
         _out = @out;
@@ -159,6 +168,8 @@ public sealed class BasicVm
         _pointer = new PointerState(_graphics);
         _pickable = p => _gfx.InWindow(_gfx.ToProblem(p));
         _audio = audio ?? NullAudioDevice.Instance;
+        _tcp = tcp ?? NullTcpProvider.Instance;
+        _tcpLimits = tcpLimits ?? TcpLimits.Default;
         _dataCursors = new int[Math.Max(1, program.DataPools.Count)];
         _audioPort = new DeferredDrainAudio(_audio);
         _audioQueue = _audio as IAudioQueue;
@@ -189,6 +200,14 @@ public sealed class BasicVm
                 "COS" => BuiltinKind.Cos,
                 "TAN" => BuiltinKind.Tan,
                 "ATN" => BuiltinKind.Atn,
+                "TCPLISTEN" => BuiltinKind.Tcplisten,
+                "TCPACCEPT" => BuiltinKind.Tcpaccept,
+                "TCPCONNECT" => BuiltinKind.Tcpconnect,
+                "TCPPORT" => BuiltinKind.Tcpport,
+                "TCPREADY" => BuiltinKind.Tcpready,
+                "TCPCONNECTED" => BuiltinKind.Tcpconnected,
+                "TCPADDRESS" => BuiltinKind.Tcpaddress,
+                "TCPERROR" => BuiltinKind.TcpError,
                 _ => BuiltinKind.Table,
             };
             _builtinFns[i] = BuiltinImpls.All.TryGetValue(name, out var fn) ? fn : null;
@@ -198,7 +217,7 @@ public sealed class BasicVm
     /// <summary>What each of the program's builtins is, worked out once: the ones the VM
     /// answers itself, the numeric ones it computes unboxed under OPTION ARITHMETIC
     /// NATIVE, and the rest (BuiltinImpls' table).</summary>
-    private enum BuiltinKind { Table, Extype, Exline, Extext, Inkey, Keydown, TextWidth, Rnd, Abs, Sgn, Int, Sqr, Sin, Cos, Tan, Atn }
+    private enum BuiltinKind { Table, Extype, Exline, Extext, Inkey, Keydown, TextWidth, Rnd, Abs, Sgn, Int, Sqr, Sin, Cos, Tan, Atn, Tcplisten, Tcpaccept, Tcpconnect, Tcpport, Tcpready, Tcpconnected, Tcpaddress, TcpError }
 
     private readonly BuiltinKind[] _builtinKinds;
     private readonly BuiltinImpls.BuiltinFn?[] _builtinFns;
@@ -1034,7 +1053,7 @@ public sealed class BasicVm
                         var bid = (int)ReadU32(code, ref pc);
                         var argc = (int)ReadU32(code, ref pc);
                         var kind = _builtinKinds[bid];
-                        if (_native && argc == 1 && kind >= BuiltinKind.Abs)
+                        if (_native && argc == 1 && kind is >= BuiltinKind.Abs and <= BuiltinKind.Atn)
                         {
                             // The numeric builtins, unboxed: what BuiltinImpls computes
                             // for a native argument, with its checks.
@@ -1079,6 +1098,30 @@ public sealed class BasicVm
                                 break;
                             case BuiltinKind.TextWidth:
                                 stack.Push(GraphicsState.Coordinate(_gfx.TextWidth(((StringValue)args[0]).V, _graphics), _native));
+                                break;
+                            case BuiltinKind.Tcplisten:
+                                stack.Push(NumericValue.From(PerformTcpListen(args), _native));
+                                break;
+                            case BuiltinKind.Tcpaccept:
+                                stack.Push(NumericValue.From(PerformTcpAccept(args), _native));
+                                break;
+                            case BuiltinKind.Tcpconnect:
+                                stack.Push(NumericValue.From(PerformTcpConnect(args), _native));
+                                break;
+                            case BuiltinKind.Tcpport:
+                                stack.Push(NumericValue.From(PerformTcpPort(args), _native));
+                                break;
+                            case BuiltinKind.Tcpready:
+                                stack.Push(NumericValue.Bool(PerformTcpReady(args), _native));
+                                break;
+                            case BuiltinKind.Tcpconnected:
+                                stack.Push(NumericValue.Bool(GetTcpConnection(args).IsConnected, _native));
+                                break;
+                            case BuiltinKind.Tcpaddress:
+                                stack.Push(new StringValue(GetTcpConnection(args).PeerAddress));
+                                break;
+                            case BuiltinKind.TcpError:
+                                stack.Push(new StringValue(_tcpError));
                                 break;
                             case BuiltinKind.Rnd:
                                 stack.Push(_random.Next(_native));   // this run's sequence; any argument is ignored
@@ -1792,6 +1835,156 @@ public sealed class BasicVm
             line = _in.ReadLine();
         }
         _promptShown = false;
+        return true;
+    }
+
+    // -- TCP helpers ------------------------------------------------------
+
+    private int PerformTcpListen(Value[] args)
+    {
+        if (!TryTcpPort(args[0], allowZero: true, out var port)) return 0;
+        var bind = args.Length > 1 ? ((StringValue)args[1]).V.Trim() : "";
+        if (bind.Length == 0) bind = "127.0.0.1";
+        try
+        {
+            var listener = _tcp.Listen(bind, port, out var error);
+            if (listener is null)
+            {
+                _tcpError = error ?? "listen failed";
+                return 0;
+            }
+            return AddTcpChannel(new TcpListenerFile(listener));
+        }
+        catch (Exception ex)
+        {
+            _tcpError = "listen failed: " + ex.Message;
+            return 0;
+        }
+    }
+
+    private int PerformTcpAccept(Value[] args)
+    {
+        var listener = GetTcpListener(args);
+        ITcpConnection? connection;
+        string? error;
+        try
+        {
+            connection = listener.Accept(out error);
+        }
+        catch (Exception ex)
+        {
+            _tcpError = "accept failed: " + ex.Message;
+            return 0;
+        }
+        if (connection is null)
+        {
+            _tcpError = error ?? "";
+            return 0;
+        }
+        return AddTcpChannel(new TcpFile(connection, _tcpLimits));
+    }
+
+    private int PerformTcpConnect(Value[] args)
+    {
+        var host = ((StringValue)args[0]).V.Trim();
+        if (host.Length == 0)
+        {
+            _tcpError = "connect host is empty";
+            return 0;
+        }
+        if (!TryTcpPort(args[1], allowZero: false, out var port)) return 0;
+        try
+        {
+            var connection = _tcp.Connect(host, port, out var error);
+            if (connection is null)
+            {
+                _tcpError = error ?? "connect failed";
+                return 0;
+            }
+            return AddTcpChannel(new TcpFile(connection, _tcpLimits));
+        }
+        catch (Exception ex)
+        {
+            _tcpError = "connect failed: " + ex.Message;
+            return 0;
+        }
+    }
+
+    private int PerformTcpPort(Value[] args)
+    {
+        var listener = GetTcpListener(args);
+        _tcpError = "";
+        return listener.Port;
+    }
+
+    private bool PerformTcpReady(Value[] args)
+    {
+        var connection = GetTcpConnection(args);
+        try
+        {
+            return connection.LineReady();
+        }
+        catch (BasicRuntimeException ex)
+        {
+            _tcpError = ex.Message;
+            return false;
+        }
+    }
+
+    private TcpListenerFile GetTcpListener(Value[] args)
+    {
+        var channel = ((NumericValue)args[0]).ToInt32();
+        if (!_channels.TryGet(channel, out var file) || file is not TcpListenerFile listener)
+            throw new BasicRuntimeException(7101, $"channel #{channel} is not a TCP listener");
+        return listener;
+    }
+
+    private TcpFile GetTcpConnection(Value[] args)
+    {
+        var channel = ((NumericValue)args[0]).ToInt32();
+        if (!_channels.TryGet(channel, out var file) || file is not TcpFile connection)
+            throw new BasicRuntimeException(7102, $"channel #{channel} is not a TCP connection");
+        return connection;
+    }
+
+    private int AddTcpChannel(BasicFile file)
+    {
+        var channel = _channels.NextFree();
+        if (channel == 0)
+        {
+            file.Dispose();
+            _tcpError = "no free channel";
+            return 0;
+        }
+        try
+        {
+            _channels.Open(channel, file);
+        }
+        catch (BasicRuntimeException ex)
+        {
+            file.Dispose();
+            _tcpError = ex.Message;
+            return 0;
+        }
+        _tcpError = "";
+        return channel;
+    }
+
+    private bool TryTcpPort(Value value, bool allowZero, out int port)
+    {
+        port = 0;
+        if (value is not NumericValue numeric)
+        {
+            _tcpError = "port must be a number";
+            return false;
+        }
+        port = numeric.ToInt32();
+        var min = allowZero ? 0 : 1;
+        if (port < min || port > 65535)
+        {
+            _tcpError = allowZero ? "port must be 0..65535" : "port must be 1..65535";
+            return false;
+        }
         return true;
     }
 

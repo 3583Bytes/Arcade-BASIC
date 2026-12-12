@@ -9,6 +9,27 @@ the last one. Releases before 2.0.0 are on the
 
 (Renamed to the version when it's released.)
 
+- **Terminal servers and clients**: `arcade-basic serve` runs a program that talks
+  TCP. New `TCPLISTEN`, `TCPACCEPT`, `TCPCONNECT`, `TCPPORT`, `TCPREADY`,
+  `TCPCONNECTED`, `TCPADDRESS$` and `TCPERROR$` use ordinary file channels with
+  `PRINT #`, `INPUT #`, `LINE INPUT #` and `CLOSE #`: UTF-8 lines, CRLF writes,
+  telnet IAC stripped, 64 KiB lines, with connect/line/idle/send timeouts and
+  client caps. TCP is a CLI-only extension; the browser IDE and player have no
+  network.
+- **Safe network defaults**: a listener binds `127.0.0.1` unless the host allows
+  a remote bind. `run` stays loopback-only; `serve` needs both `--allow-remote`
+  and `--behind-proxy` for a non-loopback bind; bundled binaries read
+  `ARCADE_ALLOW_REMOTE` and `ARCADE_BEHIND_PROXY`. There is no TLS in the runtime.
+- **Local web terminal**: `serve --web [port]` starts a token-protected page on
+  `127.0.0.1` that reaches only the ports the program is listening on. It checks
+  Host, Origin, cookie, CSP and HTTP limits; it is an admin tool, not a public
+  gateway.
+- **Deployment kit**: [`docs/networking.md`](docs/networking.md) and
+  [`docs/deploy/`](docs/deploy/) cover nginx `stream` TLS, Caddy, mTLS, systemd
+  and an unprivileged container, plus certificate checks and the proxy-address
+  limitation.
+- **Examples**: `examples/network/` has echo server/client, chat and a fixed
+  HTTP server. They are CLI-only, so the browser bundle leaves them out.
 - **Save Project As**: *File → Save Project As…* — offered only while a bundled example
   is the project — writes every file, including its libraries and `resources/`, to a
   folder you choose and makes that folder the project. Without a folder picker it

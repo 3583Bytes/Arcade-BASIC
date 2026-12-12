@@ -25,7 +25,7 @@ opens straight into your game.
   exceptions, matrices, exact decimal arithmetic — with the ANSI graphics module and a few Microsoft
   BASIC favourites (`INKEY$`, `SOUND`, `PLAY`) for games.
 - **Share and ship:** a link that opens your program to edit or to play, a single native
-  executable, or a desktop app.
+  executable, a desktop app, or a terminal server.
 
 ## Play
 
@@ -70,7 +70,8 @@ more — see [`examples/README.md`](examples/README.md).
 
 Pick an example or start a new program, press **Run** (F5), and click the screen so it gets your
 keys. Your programs stay in the browser between visits, and you can open and save `.bas` files of
-your own. Nothing is sent anywhere. On a phone or tablet the screen gets on-screen controls, a
+your own. Nothing is sent anywhere. The IDE and player have no network stack; the command-line
+terminal server below is a separate host tool. On a phone or tablet the screen gets on-screen controls, a
 gamepad works on any screen, and the IDE installs from the browser to open with no connection.
 
 <table>
@@ -167,6 +168,7 @@ The same engine — compiled to bytecode, run on a VM — runs everywhere:
 | **Command line** | `arcade-basic run foo.bas` | Runs a program in a terminal. One that draws opens in a window of its own, as in the browser, when the desktop player is next to `arcade-basic` (its files are the ones in the folder you ran it from); without it, or with `--terminal`, its graphics are drawn in the terminal with Braille and ANSI colours, and the mouse works where the terminal reports it. `--svg out.svg` and `--wav out.wav` save them instead. |
 | **Native binary** | `arcade-basic build foo.bas -o foo` | One self-contained executable for Linux, macOS or Windows; no .NET needed where it runs. |
 | **Desktop app** | `arcade-basic build foo.bas --desktop` | Your program in a window of its own, as in the browser (a Mac `.app`, or a Windows or Linux executable). Needs the desktop player ([`desktop/player`](desktop/player)). |
+| **Terminal server** | `arcade-basic serve foo.bas` | Listens on TCP for `nc`, `telnet`, or another BASIC client. `--web` adds a token-protected terminal on `127.0.0.1`; a public server uses a TLS proxy. |
 | **REPL** | `arcade-basic repl` | Type a line, see it run; blocks (`FOR`, `SUB`, …) continue on the next line. |
 | **.NET** | `BasicEngine.Run(source, out output)` | Embed it: the libraries target `net10.0` and `netstandard2.1`. |
 
@@ -185,6 +187,42 @@ BasicEngine.Run("PRINT 6 * 7", out var output);
 Console.WriteLine(output);   //  42
 ```
 
+## Terminal servers
+
+A BASIC program can listen for clients, accept them, and exchange lines. This is
+a command-line feature, an extension to Full BASIC:
+
+```basic
+LET LISTENER = TCPLISTEN(8080)          ! 127.0.0.1 by default
+DO
+  LET CLIENT = TCPACCEPT(LISTENER)
+  IF CLIENT = 0 THEN
+    SLEEP 0.05
+  ELSE
+    LINE INPUT #CLIENT: TEXT$
+    PRINT #CLIENT: "echo: "; TEXT$
+    CLOSE #CLIENT
+  END IF
+LOOP
+```
+
+```sh
+arcade-basic serve examples/network/echo-server.bas --web
+# web terminal: http://127.0.0.1:8090/?token=...   (open it, connect to 8080)
+printf 'hello\n' | nc -w 1 127.0.0.1 8080          # echo: hello
+```
+
+The local page is an admin tool on `127.0.0.1`, guarded by a random token, and
+only reaches ports the program is listening on. It is not a public gateway. Run a
+client program with `run`; `TCPCONNECT` is CLI-only too.
+
+Remote binds are off by default. `serve` allows one only with **both**
+`--allow-remote` and `--behind-proxy`; `run` and bundled binaries stay loopback
+unless a bundled binary is started with `ARCADE_ALLOW_REMOTE=1` and
+`ARCADE_BEHIND_PROXY=1`. **There is no TLS in the runtime yet:** terminate TLS at
+nginx or Caddy. See [**networking.md**](docs/networking.md) for the language,
+limits, errors, the local terminal, and [deployment templates](docs/deploy/).
+
 ## Documentation
 
 - [**Language reference**](docs/keywords.md) — every keyword and function, with examples. Start here to learn the language.
@@ -192,6 +230,8 @@ Console.WriteLine(output);   //  42
 - [**Examples**](examples/README.md) — the sample programs and what each one shows.
 - [**The IDE**](src/ArcadeBasic.Web/README.md) — what the browser IDE does, and how to build and serve it yourself.
 - [**Building from source**](docs/building.md) — prerequisites, and publishing the CLI and standalone binaries per platform.
+- [**Networking**](docs/networking.md) — terminal TCP, limits, the local web terminal, and deploying behind a TLS proxy.
+- [**Deployment templates**](docs/deploy/) — nginx, Caddy, systemd and a container recipe.
 - [**Standalone builds**](docs/standalone-builds.md) — how `arcade-basic build` turns a `.bas` into one executable, or a desktop app.
 - [**Architecture**](docs/architecture.md) — the pipeline, project graph and key data structures.
 - [**Contributing**](CONTRIBUTING.md) — the build and test loop, and recipes for adding functions, statements and opcodes.
@@ -225,6 +265,10 @@ arcade-basic <command> [args]
   run <file>              compile to bytecode and run it on the VM (vm is the same)
     --window, --terminal  ... a program that draws: in the desktop player's window (if
                           it's next to arcade-basic, or --player <arcade-player>), or here
+  serve <file>            run a terminal server (TCP programs); loopback only
+    --web [port]          ... with a local web terminal on 127.0.0.1 (default 8090)
+    --allow-remote        permit a non-loopback bind (needs --behind-proxy)
+    --behind-proxy        a TLS proxy is in front; no TLS is added by arcade-basic
   build <file> [-o out]   produce a self-contained native binary
     --desktop             ... or a desktop app: the program in a window (--player <arcade-player>)
   repl                    interactive Arcade BASIC session
@@ -255,12 +299,12 @@ pull in only what you need:
 | `ArcadeBasic.Lexer` | tokenizer |
 | `ArcadeBasic.Parser` | recursive-descent parser → immutable AST |
 | `ArcadeBasic.Sema` | two-pass analyzer; symbol/scope resolution as a side table |
-| `ArcadeBasic.Runtime` | `BigDecimal`-backed values, builtins, picture-string formatter, channels |
+| `ArcadeBasic.Runtime` | `BigDecimal`-backed values, builtins, picture-string formatter, channels, TCP files and the network seam |
 | `ArcadeBasic.Bytecode` | opcode enum, chunk format, serializer |
 | `ArcadeBasic.Compiler` | AST → bytecode lowering |
 | `ArcadeBasic.Vm` | stack-based bytecode VM, and `BasicEngine` (source in, program run) |
-| `ArcadeBasic.Cli` | command dispatcher + self-extracting AOT stub |
-| `ArcadeBasic.Web` | the browser IDE (WebAssembly, on the VM) |
+| `ArcadeBasic.Cli` | command dispatcher, sockets provider, local terminal bridge, self-extracting AOT stub |
+| `ArcadeBasic.Web` | the browser IDE (WebAssembly, on the VM; no network) |
 | `ArcadeBasic.Player` | the player for desktop apps: a compiled program on the VM, no IDE (WebAssembly) |
 | `desktop/player` | the desktop player: the player page in a native window (Tauri) |
 

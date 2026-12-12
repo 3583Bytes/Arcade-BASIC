@@ -91,6 +91,24 @@ dotnet test  -c Release           # full test suite
 dotnet run --project src/ArcadeBasic.Cli -- run examples/hello.bas
 ```
 
+The suite includes `test/ArcadeBasic.Cli.Tests`, which starts real loopback
+servers and the local web-terminal bridge. It needs an available loopback port
+and a .NET runtime with sockets; it does not need a network connection. Focused
+network runs:
+
+```sh
+dotnet test test/ArcadeBasic.Runtime.Tests --filter 'FullyQualifiedName~TcpFileTests'
+dotnet test test/ArcadeBasic.Vm.Tests --filter 'FullyQualifiedName~NetworkTests'
+dotnet test test/ArcadeBasic.Cli.Tests
+```
+
+Smoke-test the terminal server and its local page:
+
+```sh
+dotnet run --project src/ArcadeBasic.Cli -- serve examples/network/echo-server.bas --web
+# open the printed http://127.0.0.1:8090/?token=... URL, connect to port 8080
+```
+
 ---
 
 ## 4. Build the CLI (`arcade-basic`, native AOT)

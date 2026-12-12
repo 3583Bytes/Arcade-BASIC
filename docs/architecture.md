@@ -38,15 +38,17 @@ Arcade BASIC is a from-scratch implementation of the ISO/IEC 10279:1991 language
                                             │
               ┌─────────────────────────────┼─────────────────────────────┐
               ▼                             ▼                             ▼
-   ArcadeBasic.Web             ArcadeBasic.Cli `run`, `repl`   ArcadeBasic.Cli `build`
-   the browser IDE             stdout / stdin / files,         stub + appended payload =
-   (WebAssembly)               terminal graphics               self-extracting binary
+   ArcadeBasic.Web             ArcadeBasic.Cli `run`, `repl`,      ArcadeBasic.Cli `build`
+   the browser IDE             `serve` (terminal, TCP bridge)      stub + appended payload =
+   (WebAssembly)               stdout / stdin / files,             self-extracting binary
+                               terminal graphics
 ```
 
 Every program runs on the VM, wherever it runs:
 
 - **The browser IDE** compiles and steps the VM a slice at a time from the page's animation loop (see `src/ArcadeBasic.Web`).
 - **`run`** (or `vm`, its old name) compiles and runs it in the terminal. The compiler does deferred backfill for forward `GOTO`/`GOSUB` across statement boundaries, `PRINT TAB(n)` is its own opcode, `CallDef` is fully wired, and nested MAT constants resolve their shape from the assignment target via `MatPushConst`. The `build` subcommand appends the serialised bytecode payload to the running CLI binary and chmods it executable.
+- **`serve`** runs the same terminal program with a sockets provider and, with `--web`, a loopback HTTP/WebSocket terminal bridge. `run` also gets the sockets provider, but its bind gate stays loopback-only. The browser IDE and player get a null provider.
 - **`repl`:** interactive accumulating session. Each accepted fragment is appended to a growing source buffer; on every turn the whole buffer is re-lexed / parsed / analyzed / executed against a captured `TextWriter`, and only the tail of new output is emitted; a fragment that stops the program with an error isn't kept. Variables and DATA pool state persist because the program runs end-to-end every turn. Implementation lives in `src/ArcadeBasic.Cli/BasicRepl.cs`.
 
 ## Project graph
@@ -74,6 +76,7 @@ ArcadeBasic.Parser
      │                                 ArcadeBasic.Vm ──► ArcadeBasic.Runtime
      │                                 (+ BasicEngine)    (Value, ActivationRecord,
      │                                                     BuiltinImpls, BasicFile,
+     │                                                     TcpFile/TcpListenerFile,
      │                                                     PictureFormat, devices)
      │
      ├─► ArcadeBasic.Cli (top-level orchestration, AOT self-extracting stub)
@@ -167,7 +170,15 @@ The VM works on the Runtime's `Value` types and `ActivationRecord`s, with its `M
 
 ### ArcadeBasic.Cli + Phase-10 self-extracting binary
 
-`Program.cs` dispatches sub-commands. The `build` command is the interesting bit:
+`Program.cs` dispatches sub-commands. `run`/`vm` creates the null-safe console
+host; `serve` adds `DotNetTcpProvider` (sockets) and optionally `WebTerminal`
+(the loopback bridge). `serve` is a development-CLI feature: a bundled binary has
+no subcommands and no web terminal, and reads `ARCADE_ALLOW_REMOTE` and
+`ARCADE_BEHIND_PROXY` instead. The bridge serves one page, its JS/CSS, `/ports`,
+and `/ws`; it is token/cookie/Host/Origin checked and only dials ports the
+program currently listens on. See [networking.md](networking.md).
+
+The `build` command is the interesting bit:
 
 1. Lex / parse / sema / compile the source.
 2. Serialise the `Program` (chunks + constants) into a payload `byte[]`.
@@ -204,12 +215,12 @@ BASIC's `GOTO`, `GOSUB`, `EXIT`, `WHEN`/`USE`/`RETRY`/`CONTINUE` are all modelle
 
 `BasicRuntimeException` exists for genuine implementation errors (division by zero, INPUT type mismatch when the stream is exhausted, etc.) and gets converted to `FlowControl.Cause` at the statement boundary so user `WHEN` handlers can catch it.
 
-### Device seams: graphics and keyboard
+### Device seams: graphics, keyboard and network
 
-The §13 graphics module and `INKEY$` both reach the outside world through small
-interfaces injected into the VM, so all the device-independent logic lives once
-in `ArcadeBasic.Runtime` and a new device only draws (the same pattern as
-`MatOps`/`PictureFormat`).
+The §13 graphics module, `INKEY$`, and terminal TCP all reach the outside world
+through small interfaces injected into the VM, so all the device-independent
+logic lives once in `ArcadeBasic.Runtime` and a new device only draws, reads, or
+sends (the same pattern as `MatOps`/`PictureFormat`).
 
 - **`IGraphicsDevice`** — the core (`GraphicsState`) does all coordinate mapping
   and clipping, then hands the backend already-clipped vector primitives in the
@@ -232,6 +243,16 @@ in `ArcadeBasic.Runtime` and a new device only draws (the same pattern as
   in the device unit square. The VM reads it through `PointerState` for
   `LOCATE POINT` (wait for a press) and `GET MOUSE` (sample), mapping back to problem
   coordinates with `GraphicsState.ToProblem`. The browser canvas implements it; elsewhere `LOCATE POINT` reads typed coordinates.
+- **`ITcpProvider`** — the TCP functions. `TcpListenerFile` and `TcpFile`
+  implement line assembly, UTF-8, telnet IAC stripping, control rejection,
+  limits, and errors in the Runtime; a provider only binds, accepts, connects,
+  sends, and reports readiness/liveness. The CLI's `DotNetTcpProvider` uses
+  `System.Net.Sockets`; `NullTcpProvider` serves the browser IDE, player, and
+  tests, and reports network unavailable. The VM gets an optional
+  `TcpLimits`. A listener and a connection are file channels, so `PRINT #`,
+  `LINE INPUT #`, and `CLOSE #` reuse the existing channel table. The provider
+  enforces the loopback gate; `run` is loopback-only, and only `serve` can pass
+  `--allow-remote --behind-proxy`.
 - **`ICellArrayDevice`, `IColorMixDevice`** — optional too: a device that draws
   `MAT GRAPH CELLS` itself, leaving cells coloured -1 see-through (the browser uploads each frame's cells as one image and
   scales pieces of it; the terminal lights block quadrants; SVG fills
@@ -244,7 +265,8 @@ in `ArcadeBasic.Runtime` and a new device only draws (the same pattern as
 
 These interfaces are netstandard2.1-safe (no reflection, only simple value types
 crossing the boundary), so the same code path serves the CLI, standalone binaries
-and the browser.
+and the browser. `ITcpProvider` is in that set: the socket implementation is in
+the CLI, and the Runtime only sees the seam.
 
 ### Frame storage: slot-indexed activation records
 

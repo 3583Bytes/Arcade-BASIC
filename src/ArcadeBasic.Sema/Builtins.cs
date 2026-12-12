@@ -95,6 +95,26 @@ internal static class Builtins
         yield return new BuiltinSymbol("TEXTWIDTH", IsString: false,
             new BuiltinSignature(1, 1, [BuiltinArgType.String]));
 
+        // -- Network (Arcade BASIC extension; CLI only) -------------------
+        // A listener or connection is an ordinary file channel: PRINT #, LINE INPUT #,
+        // INPUT # and CLOSE # work on it. The browser and player have no network.
+        yield return new BuiltinSymbol("TCPLISTEN", IsString: false,
+            new BuiltinSignature(1, 2, [BuiltinArgType.Numeric, BuiltinArgType.String]));
+        yield return new BuiltinSymbol("TCPACCEPT", IsString: false,
+            new BuiltinSignature(1, 1, [BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPCONNECT", IsString: false,
+            new BuiltinSignature(2, 2, [BuiltinArgType.String, BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPPORT", IsString: false,
+            new BuiltinSignature(1, 1, [BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPREADY", IsString: false,
+            new BuiltinSignature(1, 1, [BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPCONNECTED", IsString: false,
+            new BuiltinSignature(1, 1, [BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPADDRESS", IsString: true,
+            new BuiltinSignature(1, 1, [BuiltinArgType.Numeric]));
+        yield return new BuiltinSymbol("TCPERROR", IsString: true,
+            new BuiltinSignature(0, 0, []));
+
         // Bound queries (used with array names)
         yield return new BuiltinSymbol("LBOUND", IsString: false,
             new BuiltinSignature(1, 2, [BuiltinArgType.Any, BuiltinArgType.Numeric]));

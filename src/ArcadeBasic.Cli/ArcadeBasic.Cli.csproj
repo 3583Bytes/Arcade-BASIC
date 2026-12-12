@@ -23,9 +23,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ArcadeBasic.Cli.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- A game's Info.plist and default icon, for the desktop build on macOS; the IDE's Export uses the same plist. -->
     <EmbeddedResource Include="..\..\desktop\player\app-Info.plist" LogicalName="app-Info.plist" />
     <EmbeddedResource Include="..\..\desktop\player\icons\icon.icns" LogicalName="icon.icns" />
+    <EmbeddedResource Include="web-terminal.html" LogicalName="WebTerminal.index.html" />
+    <EmbeddedResource Include="web-terminal.js" LogicalName="WebTerminal.app.js" />
+    <EmbeddedResource Include="web-terminal.css" LogicalName="WebTerminal.app.css" />
   </ItemGroup>
 
 </Project>

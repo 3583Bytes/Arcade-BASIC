@@ -15,6 +15,7 @@ The spec uses "shall" for normative requirements and "should" for recommendation
 | File I/O (DISPLAY mode, SEQUENTIAL/STREAM) | ✅ Implemented |
 | File I/O (INTERNAL mode, sequential — `WRITE #`/`READ #`) | ✅ Implemented (exact-value records) |
 | File I/O (BYTE mode, NATIVE records, RANDOM/KEYED organisation) | ❌ Not yet |
+| Terminal TCP (Arcade BASIC extension) | ✅ CLI only; no TLS in the runtime |
 | Editing module — `PRINT USING` | ✅ Implemented |
 | Editing module — formatted `INPUT` | ❌ Not yet |
 | Graphics (§13: coordinate systems, attributes, output) | ✅ Implemented (SVG, terminal/braille, and browser canvas backends) |
@@ -165,6 +166,10 @@ Numeric → string:    STR$ CHR$ REPEAT$
 String → string:     LCASE$ UCASE$ UPRC$ LTRIM$ RTRIM$
                      MID$ LEFT$ RIGHT$
 System:              DATE$ TIME$
+Network (extension, CLI only):
+                     TCPLISTEN TCPACCEPT TCPCONNECT TCPPORT
+                     TCPREADY TCPCONNECTED
+                     TCPADDRESS$ TCPERROR$
 Array introspection: LBOUND UBOUND  (LBOUND(A), UBOUND(M, 2))
 Exception accessors: EXTYPE EXLINE EXTEXT$
 Constants:           PI EPS INF MAXNUM
@@ -211,6 +216,7 @@ source.
 | `INKEY$` | **Microsoft BASIC** (GW-BASIC / QuickBASIC) | Niladic string function; **non-blocking** keyboard poll. Returns `""` when no key is waiting, a 1-char string for a normal key, or `CHR$(0)` + a key code for special keys (arrows: 72/80/75/77 — Up/Down/Left/Right). ISO/ECMA Full BASIC has no interactive single-key input at all (its only "real-time" facility is the §14 process-control module above — concurrent tasks and hardware I/O, unrelated to keyboards — which ECMA omits anyway), so this is a deliberate arcade extension. Reads from the active keyboard backend (console for `run`/`vm`/standalone; the IDE captures keys globally while a program runs). With no interactive keyboard (piped input, headless) it always returns `""`. |
 | `KEYDOWN(key$)` | **Arcade BASIC** (in the spirit of QB64's `_KEYDOWN`) | Numeric function: **-1 while the key is held**, 0 otherwise. Doesn't consume key presses — `INKEY$` still returns each one — so a game moves with `KEYDOWN` and fires/quits with `INKEY$`. `key$` names the key either the way `INKEY$` returns it (a character, letters ignoring case, meaning the key that types it; `" "`, `CHR$(13)`, `CHR$(9)`, `CHR$(8)`, `CHR$(27)`; or `CHR$(0)` + a GW-BASIC extended code — 72/80/75/77 arrows, 71/79/73/81 Home/End/PageUp/PageDown, 82/83 Insert/Delete, 59–68/133/134 F1–F12) or by a **W3C UI Events `KeyboardEvent.code` name**, ignoring case (`"ArrowLeft"`, `"Space"`, `"Enter"`, `"Escape"`, `"KeyA"`, `"Digit1"`, `"ShiftLeft"`, `"F1"`, `"Numpad0"`, …). A code name is a **physical position**: `"KeyW"` is the W position, Z on an AZERTY keyboard. Any other string raises exception **4000** (the parameter-error class). **IMPLEMENTATION-DEFINED:** a keyboard backend that sees key releases (browser, game engine) answers exactly. A terminal only reports presses and the OS's auto-repeat, so there the state is estimated: a single press reads as held for 0.1 s, and once repeats arrive the key stays held until 0.2 s after the last one — a tap nudges, a hold moves smoothly once the OS starts repeating, and a release takes effect within 0.2 s; a terminal reports Shift only along with another key, so Shift (`"ShiftLeft"` and `"ShiftRight"` alike) reads as held while keys pressed with it arrive, estimated in the same way, and let go at the first key without it — other modifier keys never read as held, code names assume a US layout, and with two keys held the OS repeats only the newest, so the other drops out. |
 | `GET MOUSE x, y, s [, b]` | **True BASIC** style | Samples the pointer without waiting — what drag-and-drop needs, which the standard's request-mode `LOCATE POINT` can't do. `x, y` get its position in problem coordinates; `s` the button: **0** up, **1** held, **2** pressed and **3** released since the last `GET MOUSE` (at the press/release point — a click that starts and ends between two samples still reports 2, then 3), and **-1** when there's no pointing device at all (an Arcade BASIC addition, so a program can fall back to typed commands, as `kanban.bas` does). Without `b`, `s` is the primary (left) button's and the others pass unseen; `b`, an Arcade BASIC addition, makes every button's presses and releases come through and says which: **1** the primary, **2** the secondary (the right, or a Mac's Ctrl+click — in a terminal, a Ctrl+click anywhere), **3** the middle, and **0** with none held. `LOCATE POINT` answers only the primary button. **IMPLEMENTATION-DEFINED:** in a terminal (`arcade-basic run`, standalone binaries; not the Windows console) the CLI asks the terminal to report the mouse (xterm reporting, SGR coordinates) the first time a program looks for the pointer, and stops when the program ends; the pointer is the middle of the character cell reported, and there's no pointer (-1, and `LOCATE POINT` asks for typed coordinates) until the terminal's first report, since an older terminal never sends one. An ANSI-style colon after `MOUSE` is accepted. |
+| `TCPLISTEN(port[, bind$])`, `TCPACCEPT`, `TCPCONNECT`, `TCPPORT`, `TCPREADY`, `TCPCONNECTED`, `TCPADDRESS$`, `TCPERROR$` | **Arcade BASIC** (terminal TCP) | Not ISO/ECMA sockets; ISO has no TCP API. A listener or connection is a file channel for `PRINT #`, `INPUT #`, `LINE INPUT #`, and `CLOSE #`. Text only: UTF-8, CRLF writes, LF/CRLF/CR reads, telnet IAC stripped, NUL and C0/C1 controls rejected, 64 KiB lines. Default bind is loopback; a public process needs `serve --allow-remote --behind-proxy`, and TLS terminates at a proxy (there is no TLS in the runtime). The browser IDE and player have no provider and report network unavailable. See [networking.md](networking.md). |
 | `SLEEP <seconds>` | **Microsoft BASIC** (QuickBASIC), extended | Pause execution for the given number of seconds; **fractional seconds are allowed** (QuickBASIC only took whole seconds). Pairs with `INKEY$` to pace a real-time loop. Also acts as the frame boundary — the console graphics backend presents the current frame at each `SLEEP`. A cancellation (the IDE's Stop) interrupts a long `SLEEP` promptly. |
 | `SOUND freq, duration` | **Microsoft BASIC** (GW-BASIC / QuickBASIC) | Emit a tone. `freq` in Hz (37–32767); `duration` in clock ticks of 18.2/second (so `duration/18.2` seconds). `duration = 0` stops the current sound. Both arguments are required, as in GW-BASIC. |
 | `BEEP` | **Microsoft BASIC** (GW-BASIC / QuickBASIC) | The standard alert tone — ~800 Hz for ~0.25 s (equivalent to `PRINT CHR$(7)`). |
@@ -241,6 +247,35 @@ Channel 0 is implicit stdin/stdout.
 **IMPLEMENTATION-DEFINED:** DISPLAY mode files use UTF-8. SEQUENTIAL and STREAM organizations are supported; RANDOM/KEYED are not yet.
 
 **IMPLEMENTATION-DEFINED:** INTERNAL records are encoded as one field per line (number = canonical full-precision decimal, string = the raw line). v1 limitation: an INTERNAL string field can't contain an embedded newline. Also v1: `WRITE`/`READ` require a `RECTYPE INTERNAL` channel (the standard additionally permits them on DISPLAY records, mapping to `PRINT`/`INPUT` — not implemented). **BYTE mode** (raw `byte[]` I/O) and **NATIVE** records are not implemented.
+
+## Network (extension)
+
+Terminal TCP is an Arcade BASIC extension, not ISO/ECMA Full BASIC and not the
+ISO/ECMA sockets model (there is no standard sockets module in Full BASIC).
+It is available only from the command-line host. The browser IDE and desktop
+player use a null provider: `TCPLISTEN` and `TCPCONNECT` return 0 and
+`TCPERROR$` says network is not available.
+
+A listener and a connection are file channels. `PRINT #`, `INPUT #`, `LINE
+INPUT #`, and `CLOSE #` work on a connection; `CLOSE #` stops a listener.
+`WRITE #`/`READ #` do not work on TCP. `TCPLISTEN(0)` chooses a free port and
+`TCPPORT` reports it. The default bind is `127.0.0.1`; `run` refuses a
+non-loopback bind, and `serve` allows it only with both `--allow-remote` and
+`--behind-proxy`. A bundled binary refuses it unless both
+`ARCADE_ALLOW_REMOTE=1` and `ARCADE_BEHIND_PROXY=1` are set.
+
+Text is UTF-8 in both directions. Writes end a line with CRLF; reads accept LF,
+CRLF, or CR. Telnet IAC bytes are stripped. NUL and C0/C1 controls other than
+TAB are rejected; a line is capped at 64 KiB. Limits: 10 s connect, 10 s line
+assembly, 5 min idle, 10 s send, 64 clients per listener, backlog 32. TCP errors
+use `71xx` (7101 listener/connection mismatch, 7102 connection/listener
+mismatch, 7105 line too long, 7106 line timeout, 7107 idle, 7108 send, 7110
+control/UTF-8, 7111 closed, 7112 output UTF-8). File channel errors remain
+`70xx`.
+
+There is no TLS in the runtime in this release. A public deployment terminates
+TLS at a proxy; `TCPADDRESS$` then reports the proxy, because the PROXY protocol
+is not parsed. See [networking.md](networking.md).
 
 ## Exception handling
 

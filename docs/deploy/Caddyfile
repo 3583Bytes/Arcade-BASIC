@@ -1,0 +1,35 @@
+# Caddyfile: HTTP and WebSocket with automatic HTTPS.
+#
+# Use this for an HTTP-style program such as examples/network/http-server.bas.
+# For a raw line protocol, use nginx stream (or caddy-l4).
+#
+# Backend:
+#   arcade-basic serve examples/network/http-server.bas --behind-proxy
+#
+# Install as /etc/caddy/Caddyfile, replace example.com, then:
+#   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
+
+example.com {
+    reverse_proxy 127.0.0.1:8082
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    # Mutual TLS: a client without a certificate signed by this CA is refused.
+    # The certificate and key for example.com are still automatic; only client
+    # authentication is added.
+    # tls {
+    #     client_auth {
+    #         mode require_and_verify
+    #         trusted_ca_cert_file /etc/caddy/client-ca.pem
+    #     }
+    # }
+
+    log {
+        output file /var/log/caddy/arcade-access.log
+    }
+}

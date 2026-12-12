@@ -7,9 +7,20 @@ namespace ArcadeBasic.Runtime;
 /// </summary>
 public sealed class ChannelTable : IDisposable
 {
+    private const int MaxChannel = 255;
     private readonly Dictionary<int, BasicFile> _channels = new();
 
     public bool IsOpen(int channel) => _channels.ContainsKey(channel);
+
+    /// <summary>The lowest free user channel (1..255), or 0 when all are taken.</summary>
+    public int NextFree()
+    {
+        for (var i = 1; i <= MaxChannel; i++)
+            if (!_channels.ContainsKey(i)) return i;
+        return 0;
+    }
+
+    public bool TryGet(int channel, out BasicFile file) => _channels.TryGetValue(channel, out file!);
 
     public void Open(int channel, BasicFile file)
     {

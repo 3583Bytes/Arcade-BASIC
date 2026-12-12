@@ -44,6 +44,40 @@ opens it in the pixel editor when you click it.
 | `maze3d.bas`     | a program in three files: `LIBRARY "maze3d-level.bas", "maze3d-textures.bas"` brings in two modules — the map and the objects, and the textures and their colours — which set themselves up before the game runs (their `DATA` their own; the textures' pictures and colours are a resource, `resources/maze3d.pic`, included with `DATA FILE`) and share variables through `PUBLIC` / `DECLARE PUBLIC`. A first-person 3D maze, Wolfenstein-style — a ray cast per screen column (DDA grid stepping); each wall slice is a column of a 16 × 16 texture stretched over it with `MAT GRAPH CELLS`, and the floor and ceiling are textured a dot at a time (floor casting) and drawn as two cell arrays; a key and gems are sprites (scaled pixel art with see-through `-1` cells, hidden behind nearer walls, drawn farthest first); colours from `SET COLOR MIX` (darker copies for side and distance shading); find the key to unlock the door, gems add time; a fog-of-war minimap; `KEYDOWN` walking/turning + `INKEY$` + `SLEEP`, `OPTION ARITHMETIC NATIVE`, a time limit, play-again |
 | `music.bas`      | Audio — `SOUND`, `BEEP`, `PLAY` (Music Macro Language); a Microsoft-BASIC/GW-BASIC dialect extension. Render to a WAV with `--wav out.wav` |
 
+### Terminal network examples (CLI only)
+
+These are in [`network/`](network/), not in the table above, and they are **not
+available in the browser IDE or the desktop player**. They use the terminal TCP
+extension; see [`docs/networking.md`](../docs/networking.md). Run a server with
+`serve`, not `run`:
+
+```sh
+dotnet run --project src/ArcadeBasic.Cli -- serve examples/network/echo-server.bas --web
+```
+
+| File | Demonstrates |
+|---|---|
+| `network/echo-server.bas` | `TCPLISTEN` on `127.0.0.1`; `TCPACCEPT`; `LINE INPUT #` / `PRINT #`; one client at a time |
+| `network/echo-client.bas` | `TCPCONNECT`; `TCPREADY`; `TCPCONNECTED`; interactive lines |
+| `network/chat-server.bas` | eight clients, line broadcast, `TCPREADY` polling, dropping a failed client with `WHEN` |
+| `network/http-server.bas` | a fixed HTTP/1.0 response with header caps; use a TLS proxy in front |
+
+```sh
+# client (server already running)
+dotnet run --project src/ArcadeBasic.Cli -- run examples/network/echo-client.bas
+
+# chat: two clients
+printf 'hi from nc\n/quit\n' | nc -w 1 127.0.0.1 8081
+
+# HTTP, then open http://127.0.0.1:8082/ (plaintext; Caddy adds TLS)
+dotnet run --project src/ArcadeBasic.Cli -- serve examples/network/http-server.bas
+curl -i http://127.0.0.1:8082/
+```
+
+They bind loopback by default. There is no TLS in the runtime; a public server
+uses a proxy. `--allow-remote` needs `--behind-proxy` and is for a private
+interface behind a proxy, never for publishing the BASIC port directly.
+
 `resources/maze3d.pic` is not an example program: it is a text picture resource — `DATA`
 rows of digits, the nine 16 × 16 pictures and their palettes, named by `!` comments — that
 `DATA FILE` includes. Its data is compiled into the program, so an exported or native

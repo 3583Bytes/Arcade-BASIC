@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Arcade BASIC terminal</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Arcade BASIC terminal</h1>
+        <p class="note">Local admin page. It connects only to ports this program listens on.</p>
+      </div>
+      <span id="status" class="status">starting</span>
+    </header>
+
+    <section class="controls" aria-label="Connection">
+      <label for="port">Port</label>
+      <select id="port"></select>
+      <button id="connect" type="button">Connect</button>
+      <button id="clear" type="button" class="secondary">Clear</button>
+    </section>
+
+    <pre id="output" aria-live="polite"></pre>
+
+    <form id="line" autocomplete="off">
+      <label for="input" class="sr-only">Line to send</label>
+      <input id="input" type="text" maxlength="65536" placeholder="Type a line and press Enter" autofocus>
+      <button type="submit">Send</button>
+    </form>
+  </main>
+</body>
+</html>

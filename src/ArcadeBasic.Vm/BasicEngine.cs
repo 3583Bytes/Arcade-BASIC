@@ -53,7 +53,7 @@ public static class BasicEngine
     /// <param name="cancel">Cancellation token, checked every 100,000 instructions and during SLEEP (a blocking INPUT can't be interrupted). When triggered the program halts and the result reports <see cref="Result.ExitCode"/> = 2.</param>
     /// <param name="libraries">For LIBRARY "name": the named file's source, or null if there's no such file.</param>
     /// <returns>Exit code + collected diagnostic messages. ExitCode is 0 on success, 1 on parse/sema/runtime failure, 2 if the program was cancelled mid-flight.</returns>
-    public static Result Run(string source, TextWriter stdout, TextReader? stdin = null, string filename = "<embedded>", CancellationToken cancel = default, ArcadeBasic.Runtime.IGraphicsDevice? graphics = null, ArcadeBasic.Runtime.IKeyboard? keyboard = null, ArcadeBasic.Runtime.IAudioDevice? audio = null, Func<string, string?>? libraries = null)
+    public static Result Run(string source, TextWriter stdout, TextReader? stdin = null, string filename = "<embedded>", CancellationToken cancel = default, ArcadeBasic.Runtime.IGraphicsDevice? graphics = null, ArcadeBasic.Runtime.IKeyboard? keyboard = null, ArcadeBasic.Runtime.IAudioDevice? audio = null, Func<string, string?>? libraries = null, ArcadeBasic.Runtime.ITcpProvider? tcp = null, ArcadeBasic.Runtime.TcpLimits? tcpLimits = null)
     {
         if (source is null) throw new ArgumentNullException(nameof(source));
         if (stdout is null) throw new ArgumentNullException(nameof(stdout));
@@ -86,7 +86,8 @@ public static class BasicEngine
         }
 
         var errors = new StringWriter();
-        var vm = new BasicVm(compiled, stdout, stdin ?? TextReader.Null, graphics, keyboard, audio)
+        var vm = new BasicVm(compiled, stdout, stdin ?? TextReader.Null, graphics, keyboard, audio,
+            tcp: tcp, tcpLimits: tcpLimits)
         {
             Errors = errors,
         };

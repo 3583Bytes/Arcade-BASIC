@@ -89,6 +89,52 @@ So one file plays two roles. A pre-tagged `arcade-basic` from the releases
 page is the dev-side CLI; bundle a program into it and the same machine
 code becomes that program's launcher.
 
+## A bundled binary as a network server
+
+A bundled binary has **no `serve` subcommand and no web terminal**. It launches
+its program directly, with the sockets provider and the same safe defaults as
+`run`:
+
+- `TCPLISTEN(port)` binds `127.0.0.1`.
+- A non-loopback bind is refused unless the environment allows it.
+
+To allow a non-loopback bind, set **both** variables:
+
+```sh
+ARCADE_ALLOW_REMOTE=1 ARCADE_BEHIND_PROXY=1 ./app
+```
+
+Setting either variable alone is a startup error. Values are `0/1`,
+`false/true`, `no/yes`, `off/on`; empty is false. `ARCADE_ALLOW_REMOTE` alone is
+never enough because the runtime has no TLS; a proxy must terminate TLS.
+
+For a host proxy on the same machine, keep the default loopback bind:
+
+```sh
+./app
+```
+
+```nginx
+stream {
+    upstream arcade { server 127.0.0.1:8080; }
+    server {
+        listen 443 ssl;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;
+        ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;
+        proxy_pass arcade;
+    }
+}
+```
+
+For a proxy in another container, bind the container interface in the program
+(`TCPLISTEN(8080, "0.0.0.0")`) and use both variables. Do not publish that port.
+
+`TCPADDRESS$` reports the proxy's address, not the client's; the PROXY protocol
+is not parsed. There is no built-in TLS in this release. See
+[networking.md](networking.md) for limits, errors, the local terminal (dev CLI
+only), and the full deployment checklist.
+
 ## Why this design and not true native code?
 
 The "right" answer for an extremely fast, self-contained binary would be:

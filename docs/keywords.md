@@ -60,6 +60,9 @@ it prints.
 [PRINT #](#print-) · [INPUT #](#input-) · [LINE INPUT #](#line-input-) ·
 [WRITE #](#write-) · [READ #](#read-)
 
+**Network:** [terminal TCP](#network) — `TCPLISTEN`, `TCPACCEPT`, `TCPCONNECT`,
+`TCPPORT`, `TCPREADY`, `TCPCONNECTED`, `TCPADDRESS$`, `TCPERROR$` (CLI only)
+
 **Exceptions:** [WHEN ... USE](#when--use) · [CAUSE EXCEPTION](#cause-exception) ·
 [RETRY](#retry) · [CONTINUE](#continue)
 
@@ -1259,6 +1262,81 @@ READ #1: HISCORE, PLAYER$
 CLOSE #1
 ```
 [▶ Try it](https://3583bytes.github.io/Arcade-BASIC/#code=HcsxCoQwEAXQPqf46JZBsN1umP2wgTgJk2xhKegJVjy_4OtfqTSM8xsmCzH8t-uY9u0cIkSVrSFZ_fUIp_a1Esk63SQHp3ye-E1NizOiZlnpr6C5NGKcww0)
+
+---
+
+## Network
+
+Terminal TCP is an **extension** for the command-line host. It is not part of
+ISO/ECMA Full BASIC, and the browser IDE and desktop player have no network.
+The runtime is plaintext; terminate TLS at a proxy. See
+[networking.md](networking.md) for deployment, security, and limits.
+
+A listener or connection is a normal file channel. Use `PRINT #`, `INPUT #`,
+`LINE INPUT #`, and `CLOSE #` with it. The functions return 0 on failure; check
+`TCPERROR$`. Channels take the lowest free number.
+
+| Function | Returns | Notes |
+|---|---|---|
+| `TCPLISTEN(port [, bind$])` | channel or 0 | `port` 0–65535; 0 chooses a free port. `bind$` defaults to `"127.0.0.1"`. A non-loopback bind needs host permission. |
+| `TCPACCEPT(listener)` | channel or 0 | Non-blocking. 0 means no client is waiting or accept failed. |
+| `TCPCONNECT(host$, port)` | channel or 0 | Blocks up to 10 s. |
+| `TCPPORT(listener)` | port or 0 | The actual bound port. |
+| `TCPREADY(connection)` | -1 or 0 | -1 if a complete line is waiting. Does not consume it. |
+| `TCPCONNECTED(connection)` | -1 or 0 | -1 while the peer is connected. |
+| `TCPADDRESS$(connection)` | string | Peer as `address:port`; behind a proxy this is the proxy. |
+| `TCPERROR$` | string | Last TCP error, or `""`. A successful listen/accept/connect clears it. |
+
+```basic
+LET LISTENER = TCPLISTEN(8080)
+IF LISTENER = 0 THEN PRINT "listen failed: "; TCPERROR$ : END
+
+DO
+  LET CLIENT = TCPACCEPT(LISTENER)
+  IF CLIENT = 0 THEN
+    SLEEP 0.05
+  ELSE
+    LINE INPUT #CLIENT: TEXT$
+    PRINT #CLIENT: "echo: "; TEXT$
+    CLOSE #CLIENT
+  END IF
+LOOP
+```
+
+`TCPLISTEN(0)` asks the operating system for a free port; `TCPPORT` reports it.
+A listener and a connection are different channel types: using a listener with
+`LINE INPUT #` raises 7101; using a connection with `TCPACCEPT` raises 7102.
+`CLOSE #` stops a listener or closes a connection.
+
+**Text.** UTF-8 both ways. `PRINT #` writes CRLF; a trailing semicolon writes
+without CRLF. Reads accept LF, CRLF, or CR. Telnet IAC bytes are stripped. NUL
+and C0/C1 control characters other than TAB are rejected. A line is at most
+64 KiB.
+
+**Limits.** Connect 10 s; one line 10 s; idle 5 min; send 10 s; 64 clients per
+listener; backlog 32. A slow, oversized, or non-reading client is closed; the
+server stays up. `LINE INPUT #` reports end of file (7020) when the peer closes.
+
+**Errors.** TCP failures use `71xx`; file channels keep `70xx`.
+
+| Code | Meaning |
+|---:|---|
+| 7101 | Channel is a listener, not a connection. |
+| 7102 | Channel is a connection, not a listener. |
+| 7105 | Line too long. |
+| 7106 | Line took too long. |
+| 7107 | Idle too long. |
+| 7108 | Send failed or timed out. |
+| 7110 | Invalid UTF-8 or rejected control character. |
+| 7111 | Connection closed or read failed. |
+| 7112 | Output is not valid UTF-8. |
+
+**Safe defaults.** `run` binds loopback only. `serve` allows a non-loopback bind
+only with both `--allow-remote` and `--behind-proxy`; `--allow-remote` alone is
+a startup error. A bundled binary is loopback by default and allows a remote bind
+only when both `ARCADE_ALLOW_REMOTE=1` and `ARCADE_BEHIND_PROXY=1` are set. The
+local web terminal (`serve --web`) is an admin tool on `127.0.0.1`, not a public
+gateway. See [networking.md](networking.md).
 
 ---
 

@@ -20,11 +20,20 @@ using Singulink.Numerics;
         var payload = EmbeddedPayload.TryRead(selfPath);
         if (payload is not null)
         {
+            var policy = ReadEmbeddedTcpPolicy(out var policyError);
+            if (policy is null)
+            {
+                Console.Error.WriteLine($"error: {policyError}");
+                return 2;
+            }
             try
             {
                 var compiled = BytecodeSerializer.Deserialize(payload);
+                var limits = TcpLimits.Default;
+                using var tcp = new DotNetTcpProvider(limits, policy.Value.AllowRemote, policy.Value.BehindProxy,
+                    Console.Error.WriteLine);
                 return RunWithConsoleGraphics((input, gfx, kb) =>
-                    new BasicVm(compiled, Console.Out, input, gfx, kb).Run());
+                    new BasicVm(compiled, Console.Out, input, gfx, kb, tcp: tcp, tcpLimits: limits).Run());
             }
             catch (Exception ex)
             {
@@ -53,6 +62,7 @@ static int Run(string[] args)
         "parse" => RunParse(args.AsSpan(1)),
         "analyze" => RunAnalyze(args.AsSpan(1)),
         "run" => RunProgram(args.AsSpan(1)),
+        "serve" => Serve(args.AsSpan(1)),
         "vm" => RunProgram(args.AsSpan(1)),   // its old name, from when run had its own engine
         "build" => RunBuild(args.AsSpan(1)),
         "repl" => new BasicRepl().Run(),
@@ -87,6 +97,10 @@ static int PrintUsage()
                                 draws opens in a window (the desktop player, arcade-player,
                                 next to arcade-basic, or --player <path>), its files the
                                 ones in this folder; --terminal draws in the terminal.
+          serve <file>          Run a terminal server. It listens on loopback by default.
+            --web [port]          Open the local browser terminal (default 8090).
+            --allow-remote        Allow a non-loopback bind; needs --behind-proxy.
+            --behind-proxy        A TLS proxy is in front; no TLS is built in yet.
           build <file> [-o <out>]  Compile to a self-contained binary that bundles the VM.
             --desktop             ... a desktop app instead: the program in a window
                                   (needs the desktop player, arcade-player; --player <path>;
@@ -348,6 +362,133 @@ static int RunAnalyze(ReadOnlySpan<string> args)
     return diags.HasErrors ? 1 : 0;
 }
 
+static int Serve(ReadOnlySpan<string> args)
+{
+    const string usage = "usage: arcade-basic serve <file> [--web [port]] [--allow-remote] [--behind-proxy]";
+    string? source = null;
+    var web = false;
+    var webPort = 8090;
+    var allowRemote = false;
+    var behindProxy = false;
+
+    for (var i = 0; i < args.Length; i++)
+    {
+        var arg = args[i];
+        if (arg == "--help" || arg == "-h") { Console.WriteLine(usage); return 0; }
+        if (arg == "--web")
+        {
+            web = true;
+            if (i + 1 < args.Length && int.TryParse(args[i + 1], out var parsed)) { webPort = parsed; i++; }
+            continue;
+        }
+        if (arg.StartsWith("--web=", StringComparison.Ordinal))
+        {
+            web = true;
+            if (!int.TryParse(arg[6..], out webPort)) { Console.Error.WriteLine(usage); return 2; }
+            continue;
+        }
+        if (arg == "--allow-remote") { allowRemote = true; continue; }
+        if (arg == "--behind-proxy") { behindProxy = true; continue; }
+        if (arg.StartsWith('-')) { Console.Error.WriteLine(usage); return 2; }
+        if (source is not null) { Console.Error.WriteLine(usage); return 2; }
+        source = arg;
+    }
+
+    if (source is null)
+    {
+        Console.Error.WriteLine(usage);
+        return 2;
+    }
+    if (webPort is < 0 or > 65535)
+    {
+        Console.Error.WriteLine("web terminal port must be 0..65535");
+        return 2;
+    }
+    if (allowRemote && !behindProxy)
+    {
+        Console.Error.WriteLine("error: --allow-remote needs --behind-proxy: built-in TLS is not available yet.");
+        Console.Error.WriteLine("Put a TLS proxy in front, then pass both flags.");
+        return 2;
+    }
+    if (!File.Exists(source))
+    {
+        Console.Error.WriteLine($"file not found: {source}");
+        return 1;
+    }
+
+    var diags = new DiagnosticBag();
+    var program = LoadProgram(source, diags);
+    var info = Analyzer.Analyze(program, diags);
+    var useColor = !Console.IsErrorRedirected;
+    foreach (var diag in diags.All) Console.Error.Write(diag.Render(useColor));
+    if (diags.HasErrors) return 1;
+
+    ArcadeBasic.Bytecode.Program compiled;
+    try
+    {
+        compiled = BasicCompiler.Compile(program, info);
+    }
+    catch (BasicCompiler.UnsupportedFeatureException ex)
+    {
+        Console.Error.WriteLine($"compile error: {ex.Message}");
+        return 1;
+    }
+
+    var limits = TcpLimits.Default;
+    using var tcp = new DotNetTcpProvider(limits, allowRemote, behindProxy, Console.Error.WriteLine);
+    WebTerminal? terminal = null;
+    if (web)
+    {
+        try
+        {
+            terminal = new WebTerminal(tcp, webPort, Console.Error.WriteLine);
+            terminal.Start();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"web terminal failed: {ex.Message}");
+            terminal?.Dispose();
+            return 1;
+        }
+        Console.WriteLine($"web terminal: {terminal.Url}");
+    }
+
+    Console.WriteLine($"serving {source}; press Ctrl+C to stop.");
+    using var stop = new CancellationTokenSource();
+    ConsoleCancelEventHandler onCancel = (_, e) =>
+    {
+        e.Cancel = true;
+        stop.Cancel();
+        tcp.Dispose();
+        terminal?.Dispose();
+    };
+    Console.CancelKeyPress += onCancel;
+    try
+    {
+        var vmTask = Task.Run(() => RunWithConsoleGraphics((input, gfx, kb) =>
+            new BasicVm(compiled, Console.Out, input, gfx, kb, tcp: tcp, tcpLimits: limits).Run()));
+        try
+        {
+            while (!vmTask.Wait(250))
+            {
+                if (stop.IsCancellationRequested) return 130;
+            }
+            return vmTask.Result;
+        }
+        catch (AggregateException ex)
+        {
+            if (stop.IsCancellationRequested) return 130;
+            Console.Error.WriteLine("serve error: " + (ex.InnerException?.Message ?? ex.Message));
+            return 1;
+        }
+    }
+    finally
+    {
+        Console.CancelKeyPress -= onCancel;
+        terminal?.Dispose();
+    }
+}
+
 static int RunProgram(ReadOnlySpan<string> args)
 {
     var files = ParseRenderOptions(args, out var svgPath, out var wavPath, out var screen, out var player);
@@ -423,18 +564,20 @@ static int RunProgram(ReadOnlySpan<string> args)
     }
 
     var (audio, wav) = MakeAudio(wavPath);
+    var tcpLimits = TcpLimits.Default;
+    using var tcp = new DotNetTcpProvider(tcpLimits, allowRemote: false, behindProxy: false, Console.Error.WriteLine);
     try
     {
         if (svgPath is not null)
         {
             var svg = new SvgGraphicsDevice();
-            var exit = new BasicVm(compiled, Console.Out, Console.In, svg, null, audio).Run();
+            var exit = new BasicVm(compiled, Console.Out, Console.In, svg, null, audio, tcp: tcp, tcpLimits: tcpLimits).Run();
             File.WriteAllText(svgPath, svg.ToSvg());
             Console.Error.WriteLine($"wrote {svgPath}");
             return exit;
         }
         return RunWithConsoleGraphics((input, gfx, kb) =>
-            new BasicVm(compiled, Console.Out, input, gfx, kb, audio).Run());
+            new BasicVm(compiled, Console.Out, input, gfx, kb, audio, tcp: tcp, tcpLimits: tcpLimits).Run());
     }
     finally
     {
@@ -587,6 +730,42 @@ static int RunBigDecimalSpike()
 
     Console.WriteLine(failures == 0 ? "spike: PASS" : $"spike: FAIL ({failures} failures)");
     return failures == 0 ? 0 : 1;
+}
+
+/// <summary>The bundled binary's inbound policy: both environment variables must agree.
+/// A bundled binary has no serve subcommand and no web terminal.</summary>
+static (bool AllowRemote, bool BehindProxy)? ReadEmbeddedTcpPolicy(out string? error)
+{
+    error = null;
+    var allow = ReadEmbeddedFlag("ARCADE_ALLOW_REMOTE", out var badAllow);
+    var behind = ReadEmbeddedFlag("ARCADE_BEHIND_PROXY", out var badBehind);
+    if (badAllow || badBehind)
+    {
+        error = "ARCADE_ALLOW_REMOTE and ARCADE_BEHIND_PROXY must be 0/1, true/false, yes/no or on/off";
+        return null;
+    }
+    if (allow != behind)
+    {
+        error = "ARCADE_ALLOW_REMOTE and ARCADE_BEHIND_PROXY must be set together: built-in TLS is not available yet";
+        return null;
+    }
+    return (allow, behind);
+}
+
+static bool ReadEmbeddedFlag(string name, out bool invalid)
+{
+    invalid = false;
+    var value = Environment.GetEnvironmentVariable(name)?.Trim().ToLowerInvariant();
+    switch (value)
+    {
+        case null or "" or "0" or "false" or "no" or "off":
+            return false;
+        case "1" or "true" or "yes" or "on":
+            return true;
+        default:
+            invalid = true;
+            return false;
+    }
 }
 
 /// <summary>A program and the libraries its LIBRARY statements name (and theirs), each found

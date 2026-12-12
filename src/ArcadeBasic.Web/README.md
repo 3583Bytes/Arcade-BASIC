@@ -8,6 +8,13 @@ for up to ~10 ms, waits out `SLEEP`s, shows `PRINT` output, asks for `INPUT`, an
 replays the newest frame onto a `<canvas>`. Keys go to the program while the
 canvas has focus, with exact held-key state for `KEYDOWN`.
 
+**No network in the browser or player.** The IDE and the desktop player use a
+null network provider: `TCPLISTEN` and `TCPCONNECT` return 0 and `TCPERROR$`
+says network is not available. Terminal TCP is a command-line feature; run a
+server with `arcade-basic serve` (see
+[`docs/networking.md`](../../docs/networking.md)) and a client with `run`. The
+IDE continues to send nothing anywhere.
+
 The editor is [CodeMirror 6](https://codemirror.net) set up for BASIC:
 
 - **Colours** from the engine's own reserved words and supplied functions, with
