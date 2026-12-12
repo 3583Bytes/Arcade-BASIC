@@ -1302,6 +1302,7 @@ DO
   END IF
 LOOP
 ```
+[▶ Try it](https://3583bytes.github.io/Arcade-BASIC/#code=TY49C8IwEIb3-xUv1aEukkWQioOkVwwcSUhPcBWtWCg66P9HarA63j3vl7BCXKvsOWELtTFf5dqszYJc808NdM8eMTmvKIb--eruuJ76obtUKDajm1MKaY4K7GuiOhAgrLDi2Gsu2FnLUctv7oIA1_wUuYQAoBXmCLM0KwJYWv58xXmG8_GgmGVXBeWjzj80j5tA0Z1vjzxuklgJLX8lY7Kv4RqSECK9AQ)
 
 `TCPLISTEN(0)` asks the operating system for a free port; `TCPPORT` reports it.
 A listener and a connection are different channel types: using a listener with
